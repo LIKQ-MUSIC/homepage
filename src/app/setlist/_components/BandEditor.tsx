@@ -2,7 +2,14 @@
 
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 import {
   isNotFound,
   setlistApi,
@@ -108,7 +115,9 @@ export function BandEditor({
     queryFn: () => setlistApi.band(token, bandId),
     retry: (n, e) => !isNotFound(e) && n < 2,
     refetchOnWindowFocus: false,
-    staleTime: Infinity
+    staleTime: Infinity,
+    // Forget the copy on leave: coming back (back button, band list) must seed from the server, not the first visit.
+    gcTime: 0
   })
 
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -200,6 +209,38 @@ export function BandEditor({
     }
   }, [busyCount, flush])
 
+  // In-app navigation unmounts without beforeunload: send pending edits now, not after the debounce.
+  useEffect(() => () => void flush(), [flush])
+
+  // Reorder motion (FLIP): note where each song card sits, reorder, then slide every card from its old place.
+  // `follow` keeps the moved card under the finger, so pressing the same arrow again keeps moving that song.
+  const flip = useRef<{ tops: Map<string, number>; follow?: string } | null>(
+    null
+  )
+  const [dragKey, setDragKey] = useState<string | null>(null)
+  const order = draft?.songs.map(s => s.key).join() ?? ''
+  useLayoutEffect(() => {
+    const f = flip.current
+    flip.current = null
+    if (!f) return
+    const top = (key: string) =>
+      document.getElementById(`card-${key}`)?.getBoundingClientRect().top
+    const followed = f.follow ? top(f.follow) : undefined
+    if (f.follow && followed !== undefined)
+      window.scrollBy(0, followed - f.tops.get(f.follow)!)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    for (const [key, was] of f.tops) {
+      const now = top(key)
+      if (now === undefined || now === was) continue
+      document
+        .getElementById(`card-${key}`)!
+        .animate(
+          [{ transform: `translateY(${was - now}px)` }, { transform: 'none' }],
+          { duration: 280, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+    }
+  }, [order])
+
   const onBusy = useCallback(
     (busy: boolean) => setBusyCount(n => n + (busy ? 1 : -1)),
     []
@@ -238,15 +279,27 @@ export function BandEditor({
       songs: d.songs.map(s => (s.key === key ? { ...s, ...patch } : s))
     }))
 
-  const moveSong = (key: string, dir: -1 | 1) =>
+  const moveSongTo = (key: string, to: number, follow?: boolean) => {
+    // The ref, not this render's list: drag events can fire again before React re-renders.
+    const cur = draftRef.current!.songs
+    const from = cur.findIndex(s => s.key === key)
+    if (from < 0 || to < 0 || to >= cur.length || from === to) return
+    flip.current = {
+      tops: new Map(
+        cur.map(s => [
+          s.key,
+          document.getElementById(`card-${s.key}`)?.getBoundingClientRect()
+            .top ?? 0
+        ])
+      ),
+      follow: follow ? key : undefined
+    }
     update(d => {
-      const i = d.songs.findIndex(s => s.key === key)
-      const j = i + dir
-      if (j < 0 || j >= d.songs.length) return d
       const next = [...d.songs]
-      ;[next[i], next[j]] = [next[j], next[i]]
+      next.splice(to, 0, ...next.splice(from, 1))
       return { ...d, songs: next }
     })
+  }
 
   const addSong = () => {
     const key = newKey()
@@ -370,7 +423,23 @@ export function BandEditor({
               open={openKey === s.key}
               onToggle={() => setOpenKey(openKey === s.key ? null : s.key)}
               onChange={patch => setSong(s.key, patch)}
-              onMove={dir => moveSong(s.key, dir)}
+              onMove={dir => moveSongTo(s.key, i + dir, true)}
+              dragging={dragKey === s.key}
+              onDragStart={() => setDragKey(s.key)}
+              onDragEnd={() => setDragKey(null)}
+              onDragOver={e => {
+                if (!dragKey) return
+                e.preventDefault()
+                const from = songs.findIndex(x => x.key === dragKey)
+                const r = e.currentTarget.getBoundingClientRect()
+                const mid = r.top + r.height / 2
+                // Swap only once the pointer passes the card's middle, so tall cards don't flip back and forth.
+                if (
+                  (from < i && e.clientY > mid) ||
+                  (from > i && e.clientY < mid)
+                )
+                  moveSongTo(dragKey, i)
+              }}
               onRemove={() =>
                 update(d => ({
                   ...d,

@@ -21,7 +21,9 @@ export function BandPicker({ token }: { token: string }) {
   const query = useQuery({
     queryKey: ['setlist-event', token],
     queryFn: () => setlistApi.event(token),
-    retry: (n, e) => !isNotFound(e) && n < 2
+    retry: (n, e) => !isNotFound(e) && n < 2,
+    // Back from a band page: show the cached list at once, then its fresh statuses.
+    refetchOnMount: 'always'
   })
 
   if (query.isError) {

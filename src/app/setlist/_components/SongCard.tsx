@@ -6,7 +6,14 @@ import { formatDuration, parseDuration } from '../_lib/format'
 import type { Dict } from '../_lib/i18n'
 import { FileField } from './FileField'
 import { focusRing, inputClass, labelClass } from './chrome'
-import { MarkBin, MarkChevron, MarkDown, MarkPlus, MarkUp } from './marks'
+import {
+  MarkBin,
+  MarkChevron,
+  MarkDown,
+  MarkGrip,
+  MarkPlus,
+  MarkUp
+} from './marks'
 
 export type Sound = 'bt' | 'combined' | 'live'
 
@@ -47,6 +54,10 @@ export function SongCard({
   onToggle,
   onChange,
   onMove,
+  dragging,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
   onRemove,
   bandScreen,
   token,
@@ -62,6 +73,10 @@ export function SongCard({
   onToggle: () => void
   onChange: (patch: Partial<SongDraft>) => void
   onMove: (dir: -1 | 1) => void
+  dragging: boolean
+  onDragStart: () => void
+  onDragEnd: () => void
+  onDragOver: (e: React.DragEvent<HTMLLIElement>) => void
   onRemove: () => void
   bandScreen: Media | null
   token: string
@@ -132,57 +147,108 @@ export function SongCard({
   return (
     <li
       id={anchorId}
-      className={`scroll-mt-4 rounded-[1.5rem] bg-white transition-shadow duration-300 ${
+      onDragOver={onDragOver}
+      onDrop={e =>
+        e.dataTransfer.types.includes('application/x-setlist-song') &&
+        e.preventDefault()
+      }
+      className={`scroll-mt-4 rounded-[1.5rem] bg-white transition-[box-shadow,opacity] duration-300 ${dragging ? 'opacity-40' : ''} ${
         open
           ? 'shadow-[inset_0_0_0_2px_#10069F,0_10px_36px_-20px_rgba(16,6,159,0.4)]'
           : 'shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)]'
       }`}
     >
-      <h3>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={`${id}-body`}
-          onClick={onToggle}
-          className={`flex min-h-16 w-full items-center gap-3 rounded-[1.5rem] px-4 py-3 text-left ${focusRing}`}
-        >
+      <div className="flex items-center">
+        {/* Mouse only: touch has no native drag, it reorders with the arrows. */}
+        {count > 1 && (
           <span
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-full font-nunito text-sm font-extrabold tabular-nums ${
-              open
-                ? 'bg-likq-ink text-white'
-                : 'bg-likq-lavender-pale text-likq-ink'
-            }`}
+            draggable
+            aria-hidden
+            title={t.dragToMove}
+            onDragStart={e => {
+              const li = e.currentTarget.closest('li')!
+              const r = li.getBoundingClientRect()
+              // A private type, so a drop on a text box never pastes anything.
+              e.dataTransfer.setData('application/x-setlist-song', song.key)
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setDragImage(
+                li,
+                e.clientX - r.left,
+                e.clientY - r.top
+              )
+              onDragStart()
+            }}
+            onDragEnd={onDragEnd}
+            className="-mr-2 hidden h-11 w-8 shrink-0 cursor-grab place-items-center text-likq-ink/45 hover:text-likq-ink active:cursor-grabbing [@media(hover:hover)_and_(pointer:fine)]:grid"
           >
-            {index + 1}
+            <MarkGrip className="h-5 w-5" />
           </span>
-          <span className="min-w-0 flex-1">
+        )}
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={`${id}-body`}
+            onClick={onToggle}
+            className={`flex min-h-16 w-full items-center gap-3 rounded-[1.5rem] px-4 py-3 text-left ${focusRing}`}
+          >
             <span
-              className={`block truncate font-bold ${song.title.trim() ? 'text-likq-ink' : 'text-likq-obsidian/70'}`}
-            >
-              {song.title.trim() || t.untitled}
-            </span>
-            <span className="block truncate text-sm">
-              {open ? t.editing : meta || t.songN(index + 1)}
-            </span>
-          </span>
-          {!open && (
-            <span
-              className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
-                ready
-                  ? 'bg-likq-beam6 text-likq-ink'
-                  : 'text-likq-obsidian ring-1 ring-inset ring-likq-ink/20'
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-full font-nunito text-sm font-extrabold tabular-nums ${
+                open
+                  ? 'bg-likq-ink text-white'
+                  : 'bg-likq-lavender-pale text-likq-ink'
               }`}
             >
-              {ready ? t.ready : t.incomplete}
+              {index + 1}
             </span>
-          )}
-          <MarkChevron
-            className={`h-5 w-5 shrink-0 text-likq-ink transition-transform duration-300 motion-reduce:transition-none ${
-              open ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-      </h3>
+            <span className="min-w-0 flex-1">
+              <span
+                className={`block truncate font-bold ${song.title.trim() ? 'text-likq-ink' : 'text-likq-obsidian/70'}`}
+              >
+                {song.title.trim() || t.untitled}
+              </span>
+              <span className="block truncate text-sm">
+                {open ? t.editing : meta || t.songN(index + 1)}
+              </span>
+            </span>
+            {!open && (
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
+                  ready
+                    ? 'bg-likq-beam6 text-likq-ink'
+                    : 'text-likq-obsidian ring-1 ring-inset ring-likq-ink/20'
+                }`}
+              >
+                {ready ? t.ready : t.incomplete}
+              </span>
+            )}
+            <MarkChevron
+              className={`h-5 w-5 shrink-0 text-likq-ink transition-transform duration-300 motion-reduce:transition-none ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        </h3>
+        {/* Outside the toggle (no nested buttons), so reordering never needs the card open. */}
+        {count > 1 && (
+          <div className="flex shrink-0 gap-1 pr-3">
+            <IconButton
+              label={t.moveUp}
+              disabled={index === 0}
+              onClick={() => onMove(-1)}
+            >
+              <MarkUp className="h-5 w-5" />
+            </IconButton>
+            <IconButton
+              label={t.moveDown}
+              disabled={index === count - 1}
+              onClick={() => onMove(1)}
+            >
+              <MarkDown className="h-5 w-5" />
+            </IconButton>
+          </div>
+        )}
+      </div>
 
       {/* Hidden, not unmounted: closing a card must not cancel its upload. */}
       <div id={`${id}-body`} hidden={!open} className="space-y-4 px-4 pb-4">
@@ -388,20 +454,6 @@ export function SongCard({
         </div>
 
         <div className="flex items-center gap-2 pt-1">
-          <IconButton
-            label={t.moveUp}
-            disabled={index === 0}
-            onClick={() => onMove(-1)}
-          >
-            <MarkUp className="h-5 w-5" />
-          </IconButton>
-          <IconButton
-            label={t.moveDown}
-            disabled={index === count - 1}
-            onClick={() => onMove(1)}
-          >
-            <MarkDown className="h-5 w-5" />
-          </IconButton>
           <button
             type="button"
             onClick={() =>

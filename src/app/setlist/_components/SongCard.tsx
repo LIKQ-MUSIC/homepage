@@ -379,7 +379,7 @@ export function SongCard({
           </label>
           <textarea
             id={`${id}-note`}
-            className={`${inputClass} min-h-20 resize-y leading-relaxed`}
+            className={`${inputClass} min-h-20 resize-y leading-relaxed [field-sizing:content]`}
             value={song.note}
             maxLength={1000}
             placeholder={t.notePh}

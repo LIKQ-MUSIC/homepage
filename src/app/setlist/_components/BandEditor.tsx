@@ -587,7 +587,7 @@ function BandInfoCard({
           </label>
           <textarea
             id={`${id}-mc`}
-            className={`${inputClass} min-h-28 resize-y leading-relaxed`}
+            className={`${inputClass} min-h-28 resize-y leading-relaxed [field-sizing:content]`}
             value={draft.mc_intro}
             maxLength={2000}
             placeholder={t.mcHint}
@@ -613,7 +613,7 @@ function BandInfoCard({
           </label>
           <textarea
             id={`${id}-note`}
-            className={`${inputClass} min-h-24 resize-y leading-relaxed`}
+            className={`${inputClass} min-h-24 resize-y leading-relaxed [field-sizing:content]`}
             value={draft.production_note}
             maxLength={2000}
             placeholder={t.bandNotePh}

@@ -36,6 +36,8 @@ export type SongRow = {
   duration_sec: number | null
   is_live: boolean
   is_combined: boolean
+  /** Optional: a gateway older than Talk segments leaves it out. */
+  is_talk?: boolean
   screen_mode: ScreenMode
   note: string
   bt: Media | null
@@ -75,6 +77,7 @@ export type SaveBody = {
     duration_sec: number | null
     is_live: boolean
     is_combined: boolean
+    is_talk: boolean
     bt_media_id: string | null
     combined_media_id: string | null
     screen_mode: ScreenMode

@@ -49,6 +49,8 @@ type Draft = {
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
+const addButtonClass = `flex min-h-14 w-full items-center justify-center gap-2 rounded-[1.5rem] px-3 font-bold text-likq-ink ring-1 ring-inset ring-likq-ink/30 transition-colors duration-300 hover:bg-white ${focusRing}`
+
 function toDraft(d: BandDetail): Draft {
   return {
     contact_name: d.band.contact_name,
@@ -61,7 +63,13 @@ function toDraft(d: BandDetail): Draft {
       title: s.title,
       durationText: s.duration_sec ? formatDuration(s.duration_sec) : '',
       // A gateway older than the modes leaves these out: read them as BT and own screen.
-      sound: s.is_live ? 'live' : s.is_combined ? 'combined' : 'bt',
+      sound: s.is_talk
+        ? 'talk'
+        : s.is_live
+          ? 'live'
+          : s.is_combined
+            ? 'combined'
+            : 'bt',
       bt: s.bt,
       combined: s.combined ?? null,
       screenMode: s.screen_mode ?? 'own',
@@ -88,6 +96,7 @@ function toBody(d: Draft): SaveBody {
       duration_sec: parseDuration(s.durationText),
       is_live: s.sound === 'live',
       is_combined: s.sound === 'combined',
+      is_talk: s.sound === 'talk',
       bt_media_id: s.sound === 'bt' ? (s.bt?.id ?? null) : null,
       combined_media_id:
         s.sound === 'combined' ? (s.combined?.id ?? null) : null,
@@ -301,7 +310,7 @@ export function BandEditor({
     })
   }
 
-  const addSong = () => {
+  const addSong = (talk = false) => {
     const key = newKey()
     update(d => ({
       ...d,
@@ -311,7 +320,7 @@ export function BandEditor({
           key,
           title: '',
           durationText: '',
-          sound: 'bt',
+          sound: talk ? 'talk' : 'bt',
           bt: null,
           combined: null,
           screenMode: 'own',
@@ -322,9 +331,12 @@ export function BandEditor({
       ]
     }))
     setOpenKey(key)
+    // A talk's name is optional, so start it at the length.
     requestAnimationFrame(() =>
       document
-        .querySelector<HTMLInputElement>(`[data-song-title="${key}"]`)
+        .querySelector<HTMLInputElement>(
+          talk ? `[data-song-dur="${key}"]` : `[data-song-title="${key}"]`
+        )
         ?.focus()
     )
   }
@@ -455,14 +467,28 @@ export function BandEditor({
           ))}
         </ul>
         {songs.length < 30 && (
-          <button
-            type="button"
-            onClick={addSong}
-            className={`mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-[1.5rem] font-bold text-likq-ink ring-1 ring-inset ring-likq-ink/30 transition-colors duration-300 hover:bg-white ${focusRing}`}
+          <div
+            className={`mt-2.5 grid gap-2.5 ${songs.length > 0 ? 'grid-cols-2' : ''}`}
           >
-            <MarkPlus className="h-5 w-5" />
-            {songs.length === 0 ? t.firstSong : t.addSong}
-          </button>
+            <button
+              type="button"
+              onClick={() => addSong()}
+              className={addButtonClass}
+            >
+              <MarkPlus className="h-5 w-5 shrink-0" />
+              {songs.length === 0 ? t.firstSong : t.addSong}
+            </button>
+            {songs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => addSong(true)}
+                className={addButtonClass}
+              >
+                <MarkPlus className="h-5 w-5 shrink-0" />
+                {t.addTalk}
+              </button>
+            )}
+          </div>
         )}
       </main>
 

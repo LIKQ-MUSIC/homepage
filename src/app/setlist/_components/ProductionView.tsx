@@ -107,11 +107,79 @@ export function ProductionView({ token }: { token: string }) {
       </HeaderLane>
 
       <main className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-6 md:px-8 print:max-w-none print:space-y-3 print:px-0 print:pt-3">
+        <DaySchedule bands={bands} t={t} />
         {bands.map((b, i) => (
           <BandSheet key={b.id} band={b} index={i} t={t} lang={lang} />
         ))}
       </main>
     </div>
+  )
+}
+
+/** "10:20" or "17:00-18:00" -> minutes of its first time; no time sorts last. */
+const minutesOf = (s: string) => {
+  const m = /(\d{1,2})[:.](\d{2})/.exec(s)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : Infinity
+}
+const clock = (min: number) =>
+  `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+
+/** The whole day on one card, earliest first, so the crew sees their first call without opening every band. */
+function DaySchedule({ bands, t }: { bands: ProductionBand[]; t: Dict }) {
+  if (!bands.some(b => b.soundcheck)) return null
+  const rows = bands
+    .flatMap(b => {
+      const start = stageTime(b.stage_time)
+      return [
+        b.soundcheck && {
+          at: minutesOf(b.soundcheck),
+          time: b.soundcheck,
+          check: true,
+          band: b
+        },
+        start && {
+          at: minutesOf(start),
+          time: b.set_minutes
+            ? `${start}-${clock(minutesOf(start) + b.set_minutes)}`
+            : start,
+          check: false,
+          band: b
+        }
+      ].filter(r => !!r)
+    })
+    // Same minute: the sound check is listed first.
+    .sort((a, b) => a.at - b.at || Number(b.check) - Number(a.check))
+
+  return (
+    <section className="break-inside-avoid rounded-[1.75rem] bg-white p-5 shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)] md:p-6 print:rounded-none print:p-0 print:shadow-none">
+      <h2 className="text-xl font-bold text-likq-ink">{t.daySchedule}</h2>
+      <ol className="mt-3">
+        {rows.map(r => (
+          <li
+            key={`${r.band.id}-${r.check}`}
+            className="grid grid-cols-[6.5rem_6.5rem_1fr] items-center gap-x-3 border-t border-likq-ink/10 py-2.5 text-sm first:border-t-0 md:grid-cols-[8rem_7rem_1fr]"
+          >
+            <span className="font-nunito text-base font-bold tabular-nums text-likq-ink">
+              {r.time}
+            </span>
+            <span>
+              <span
+                className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                  r.check
+                    ? 'bg-likq-lavender-pale text-likq-ink'
+                    : 'text-likq-ink ring-1 ring-inset ring-likq-ink/25'
+                }`}
+              >
+                {r.check ? t.kindCheck : t.kindShow}
+              </span>
+            </span>
+            <span className="min-w-0 break-words font-bold text-likq-ink">
+              {r.band.name}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

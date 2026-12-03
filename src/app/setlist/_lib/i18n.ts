@@ -134,7 +134,8 @@ const th = {
   mcLabel: 'MC แนะนำวง',
   nothingYet: 'วงนี้ยังไม่ได้กรอก setlist',
   lastEdit: (t: string) => `แก้ล่าสุด ${t}`,
-  totalLength: (total: string) => `ความยาวรวม ${total}`
+  totalLength: (total: string) => `ความยาวรวม ${total}`,
+  soundcheck: (t: string) => `ซาวด์เช็ค ${t}`
 }
 
 export type Dict = typeof th
@@ -271,7 +272,8 @@ const en: Dict = {
   mcLabel: 'MC intro',
   nothingYet: 'This band has not filled in a setlist yet',
   lastEdit: t => `Last edit ${t}`,
-  totalLength: total => `Total ${total}`
+  totalLength: total => `Total ${total}`,
+  soundcheck: t => `Sound check ${t}`
 }
 
 const dicts: Record<Lang, Dict> = { th, en }

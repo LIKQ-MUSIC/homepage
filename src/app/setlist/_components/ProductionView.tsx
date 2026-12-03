@@ -439,7 +439,7 @@ function ZipHint({ files, t }: { files: number; t: Dict }) {
   useEffect(() => setCan(zipSupported()), [])
   if (can || files === 0) return null
   return (
-    <p className="mt-3 max-w-xl text-sm text-white/85 print:hidden">
+    <p className="mt-3 max-w-2xl text-sm text-white/85 print:hidden">
       {t.zipFallback}
     </p>
   )

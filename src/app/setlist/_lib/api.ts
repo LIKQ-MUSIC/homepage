@@ -27,15 +27,22 @@ export type BandSummary = {
   status: Status
 }
 
+export type ScreenMode = 'own' | 'band' | 'none' | 'sections'
+
 export type SongRow = {
   id: string
   position: number
   title: string
   duration_sec: number | null
   is_live: boolean
+  is_combined: boolean
+  screen_mode: ScreenMode
   note: string
   bt: Media | null
+  combined: Media | null
   screen: Media | null
+  /** Screen by section: from `cue` (a lyric line or a time) play `media`. */
+  screen_sections: { cue: string; media: Media | null }[]
 }
 
 export type BandDetail = {
@@ -65,8 +72,12 @@ export type SaveBody = {
     title: string
     duration_sec: number | null
     is_live: boolean
+    is_combined: boolean
     bt_media_id: string | null
+    combined_media_id: string | null
+    screen_mode: ScreenMode
     screen_media_id: string | null
+    screen_sections: { cue: string; media_id: string | null }[]
     note: string
   }[]
 }

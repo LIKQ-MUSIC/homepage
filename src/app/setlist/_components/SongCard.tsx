@@ -1,27 +1,41 @@
 'use client'
 
 import React, { useEffect, useId, useState } from 'react'
-import type { Media } from '../_lib/api'
+import type { Media, ScreenMode } from '../_lib/api'
 import { formatDuration, parseDuration } from '../_lib/format'
 import type { Dict } from '../_lib/i18n'
 import { FileField } from './FileField'
 import { focusRing, inputClass, labelClass } from './chrome'
-import { MarkBin, MarkChevron, MarkDown, MarkUp } from './marks'
+import { MarkBin, MarkChevron, MarkDown, MarkPlus, MarkUp } from './marks'
+
+export type Sound = 'bt' | 'combined' | 'live'
+
+export type SectionDraft = { key: string; cue: string; media: Media | null }
 
 export type SongDraft = {
   key: string
   title: string
   durationText: string
-  is_live: boolean
+  sound: Sound
   bt: Media | null
+  combined: Media | null
+  screenMode: ScreenMode
   screen: Media | null
+  sections: SectionDraft[]
   note: string
 }
 
+const MAX_SECTIONS = 20
+
+let seq = 0
+/** Client-side keys for list items that have no id yet. */
+export const newKey = () => `k${Date.now().toString(36)}${(seq++).toString(36)}`
+
+// Only the sound decides "ready": the screen is optional, an empty upload falls back to the band's file.
 export const songReady = (s: SongDraft) =>
   !!s.title.trim() &&
   parseDuration(s.durationText) !== null &&
-  (s.is_live || !!s.bt)
+  (s.sound === 'live' || !!(s.sound === 'combined' ? s.combined : s.bt))
 
 /** A song is a card: collapsed it reads like a line of the run sheet, open it is the whole brief for that song. */
 export function SongCard({
@@ -56,7 +70,6 @@ export function SongCard({
   t: Dict
 }) {
   const id = useId()
-  const [ownScreen, setOwnScreen] = useState(!!song.screen)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const sec = parseDuration(song.durationText)
   const ready = songReady(song)
@@ -68,13 +81,53 @@ export function SongCard({
     return () => clearTimeout(timer)
   }, [confirmRemove])
 
+  const soundMeta =
+    song.sound === 'live'
+      ? t.metaLive
+      : song.sound === 'combined'
+        ? song.combined
+          ? t.metaCombined
+          : t.metaNoCombined
+        : song.bt
+          ? t.metaBt
+          : t.metaNoBt
+  const screenMeta =
+    song.sound === 'combined'
+      ? null
+      : song.screenMode === 'none'
+        ? t.metaScreenNone
+        : song.screenMode === 'sections'
+          ? t.metaSections(song.sections.length)
+          : song.screenMode === 'own' && song.screen
+            ? t.metaScreenOwn
+            : bandScreen
+              ? t.metaScreenBand
+              : null
   const meta = [
     sec !== null ? formatDuration(sec) : null,
-    song.is_live ? t.metaLive : song.bt ? t.metaBt : t.metaNoBt,
-    song.screen ? t.metaScreenOwn : bandScreen ? t.metaScreenBand : null
+    soundMeta,
+    screenMeta
   ]
     .filter(Boolean)
     .join(' · ')
+
+  const setSection = (key: string, patch: Partial<SectionDraft>) =>
+    onChange({
+      sections: song.sections.map(x => (x.key === key ? { ...x, ...patch } : x))
+    })
+  const addSection = () => {
+    const key = newKey()
+    onChange({ sections: [...song.sections, { key, cue: '', media: null }] })
+    requestAnimationFrame(() =>
+      document.getElementById(`${id}-cue-${key}`)?.focus()
+    )
+  }
+  const setScreenMode = (screenMode: ScreenMode) =>
+    onChange(
+      screenMode === 'sections' && song.sections.length === 0
+        ? { screenMode, sections: [{ key: newKey(), cue: '', media: null }] }
+        : { screenMode }
+    )
 
   return (
     <li
@@ -133,22 +186,21 @@ export function SongCard({
 
       {/* Hidden, not unmounted: closing a card must not cancel its upload. */}
       <div id={`${id}-body`} hidden={!open} className="space-y-4 px-4 pb-4">
-        <div>
-          <label htmlFor={`${id}-title`} className={labelClass}>
-            {t.title}
-          </label>
-          <input
-            id={`${id}-title`}
-            data-song-title={song.key}
-            className={inputClass}
-            value={song.title}
-            maxLength={200}
-            autoComplete="off"
-            onChange={e => onChange({ title: e.target.value })}
-          />
-        </div>
-
-        <div className="grid grid-cols-[6.5rem_1fr] gap-3">
+        <div className="grid grid-cols-[1fr_6.5rem] gap-3">
+          <div className="min-w-0">
+            <label htmlFor={`${id}-title`} className={labelClass}>
+              {t.title}
+            </label>
+            <input
+              id={`${id}-title`}
+              data-song-title={song.key}
+              className={inputClass}
+              value={song.title}
+              maxLength={200}
+              autoComplete="off"
+              onChange={e => onChange({ title: e.target.value })}
+            />
+          </div>
           <div>
             <label htmlFor={`${id}-dur`} className={labelClass}>
               {t.duration}
@@ -167,33 +219,6 @@ export function SongCard({
               }
             />
           </div>
-          <fieldset>
-            <legend className={labelClass}>{t.mode}</legend>
-            <div className="flex rounded-[14px] p-1 ring-1 ring-inset ring-likq-ink/25">
-              {[
-                { live: false, label: t.bt },
-                { live: true, label: t.live }
-              ].map(o => (
-                <label
-                  key={String(o.live)}
-                  className={`flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-[10px] px-2 text-center text-sm transition-colors duration-300 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-likq-ink ${
-                    song.is_live === o.live
-                      ? 'bg-likq-ink font-bold text-white'
-                      : 'text-likq-ink'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-mode`}
-                    className="sr-only"
-                    checked={song.is_live === o.live}
-                    onChange={() => onChange({ is_live: o.live })}
-                  />
-                  {o.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
         </div>
         {durationInvalid && (
           <p
@@ -204,7 +229,20 @@ export function SongCard({
           </p>
         )}
 
-        <div hidden={song.is_live}>
+        <Choice
+          name={`${id}-sound`}
+          legend={t.mode}
+          value={song.sound}
+          onChange={sound => onChange({ sound })}
+          options={[
+            { value: 'bt', label: t.bt },
+            { value: 'combined', label: t.combined },
+            { value: 'live', label: t.live }
+          ]}
+        />
+
+        {/* Every file field stays mounted while its mode is off: switching must not cancel an upload. */}
+        <div hidden={song.sound !== 'bt'}>
           <p className={labelClass}>{t.btFile}</p>
           <FileField
             token={token}
@@ -217,53 +255,122 @@ export function SongCard({
           />
         </div>
 
-        <div>
-          <p className={labelClass}>{t.screenFile}</p>
-          {ownScreen || song.screen ? (
-            <>
-              <FileField
-                token={token}
-                bandId={bandId}
-                kind="screen"
-                value={song.screen}
-                onChange={screen => onChange({ screen })}
-                onBusy={onBusy}
-                t={t}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setOwnScreen(false)
-                  onChange({ screen: null })
-                }}
-                className={`mt-1 min-h-11 text-sm text-likq-navy underline underline-offset-4 ${focusRing}`}
-              >
-                {t.backToBand}
-              </button>
-            </>
-          ) : (
-            <div className="rounded-[14px] bg-likq-lavender-pale px-3.5 py-3 text-sm">
-              <p className="truncate">
-                {bandScreen ? (
-                  <>
-                    {t.useBandScreen}:{' '}
-                    <span className="font-bold text-likq-ink">
-                      {bandScreen.filename}
-                    </span>
-                  </>
-                ) : (
-                  t.noScreen
-                )}
+        <div hidden={song.sound !== 'combined'}>
+          <p className={labelClass}>{t.combinedFile}</p>
+          <p className="-mt-1 mb-2 text-sm">{t.combinedHint}</p>
+          <FileField
+            token={token}
+            bandId={bandId}
+            kind="combined"
+            value={song.combined}
+            onChange={combined => onChange({ combined })}
+            onBusy={onBusy}
+            t={t}
+          />
+        </div>
+
+        <div hidden={song.sound === 'combined'}>
+          <Choice
+            name={`${id}-screen`}
+            legend={t.screenFile}
+            value={song.screenMode}
+            onChange={setScreenMode}
+            options={[
+              { value: 'own', label: t.screenOwn },
+              { value: 'sections', label: t.screenSections },
+              { value: 'band', label: t.screenBand },
+              { value: 'none', label: t.screenNone }
+            ]}
+          />
+
+          <div hidden={song.screenMode !== 'own'} className="mt-3">
+            <FileField
+              token={token}
+              bandId={bandId}
+              kind="screen"
+              value={song.screen}
+              onChange={screen => onChange({ screen })}
+              onBusy={onBusy}
+              t={t}
+            />
+            {!song.screen && bandScreen && (
+              <p className="mt-1.5 break-words text-sm">
+                {t.screenFallback(bandScreen.filename)}
               </p>
+            )}
+          </div>
+
+          <div
+            hidden={song.screenMode !== 'band'}
+            className="mt-3 rounded-[14px] bg-likq-lavender-pale px-3.5 py-3 text-sm"
+          >
+            {bandScreen ? (
+              <p className="truncate">
+                {t.useBandScreen}:{' '}
+                <span className="font-bold text-likq-ink">
+                  {bandScreen.filename}
+                </span>
+              </p>
+            ) : (
+              <p>{t.screenBandMissing}</p>
+            )}
+          </div>
+
+          <div hidden={song.screenMode !== 'sections'} className="mt-3">
+            <ol className="space-y-5">
+              {song.sections.map((x, i) => (
+                <li key={x.key}>
+                  <label htmlFor={`${id}-cue-${x.key}`} className={labelClass}>
+                    {t.sectionCue(i + 1)}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id={`${id}-cue-${x.key}`}
+                      className={inputClass}
+                      value={x.cue}
+                      maxLength={200}
+                      autoComplete="off"
+                      placeholder={i === 0 ? t.sectionFirstPh : t.sectionCuePh}
+                      onChange={e => setSection(x.key, { cue: e.target.value })}
+                    />
+                    {song.sections.length > 1 && (
+                      <IconButton
+                        label={t.removeSection(i + 1)}
+                        onClick={() =>
+                          onChange({
+                            sections: song.sections.filter(y => y.key !== x.key)
+                          })
+                        }
+                      >
+                        <MarkBin className="h-5 w-5" />
+                      </IconButton>
+                    )}
+                  </div>
+                  <div className="mt-2">
+                    <FileField
+                      token={token}
+                      bandId={bandId}
+                      kind="screen"
+                      value={x.media}
+                      onChange={media => setSection(x.key, { media })}
+                      onBusy={onBusy}
+                      t={t}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {song.sections.length < MAX_SECTIONS && (
               <button
                 type="button"
-                onClick={() => setOwnScreen(true)}
-                className={`min-h-11 text-likq-navy underline underline-offset-4 ${focusRing}`}
+                onClick={addSection}
+                className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-likq-ink ring-1 ring-inset ring-likq-ink/25 transition-colors duration-300 hover:bg-likq-lavender-pale ${focusRing}`}
               >
-                {t.ownScreen}
+                <MarkPlus className="h-4 w-4" />
+                {t.addSection}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         <div>
@@ -315,6 +422,52 @@ export function SongCard({
   )
 }
 
+/** A small set of exclusive options drawn as one segmented control. */
+function Choice<T extends string>({
+  name,
+  legend,
+  value,
+  options,
+  onChange
+}: {
+  name: string
+  legend: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <fieldset>
+      <legend className={labelClass}>{legend}</legend>
+      <div
+        className={`grid gap-1 rounded-[14px] p-1 ring-1 ring-inset ring-likq-ink/25 ${
+          options.length === 4 ? 'grid-cols-2' : 'grid-cols-3'
+        }`}
+      >
+        {options.map(o => (
+          <label
+            key={o.value}
+            className={`flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] px-2 text-center text-sm transition-colors duration-300 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-likq-ink ${
+              value === o.value
+                ? 'bg-likq-ink font-bold text-white'
+                : 'text-likq-ink hover:bg-likq-lavender-pale'
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              className="sr-only"
+              checked={value === o.value}
+              onChange={() => onChange(o.value)}
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 function IconButton({
   label,
   disabled,
@@ -333,7 +486,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`grid h-11 w-11 place-items-center rounded-full text-likq-ink ring-1 ring-inset ring-likq-ink/20 transition-colors duration-300 hover:bg-likq-lavender-pale disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent ${focusRing}`}
+      className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-likq-ink ring-1 ring-inset ring-likq-ink/20 transition-colors duration-300 hover:bg-likq-lavender-pale disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent ${focusRing}`}
     >
       {children}
     </button>

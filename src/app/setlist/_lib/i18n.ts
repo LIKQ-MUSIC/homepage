@@ -77,6 +77,12 @@ const th = {
   remove: 'ลบเพลงนี้',
   removeConfirm: 'แตะอีกครั้งเพื่อลบ',
   addSong: 'เพิ่มเพลง',
+  addTalk: 'เพิ่มช่วง Talk',
+  talk: 'Talk',
+  talkTitle: 'ชื่อช่วง (ไม่ใส่ก็ได้)',
+  talkNotePh: 'อยากให้ขึ้นอะไรบนจอ หรือมีอะไรบอก production',
+  removeTalk: 'ลบช่วงนี้',
+  metaTalk: 'Talk ไม่มีไฟล์เสียง',
   firstSong: 'เพิ่มเพลงแรกของโชว์',
   ready: 'ครบ',
   incomplete: 'ยังไม่ครบ',
@@ -136,7 +142,16 @@ const th = {
   nothingYet: 'วงนี้ยังไม่ได้กรอก setlist',
   lastEdit: (t: string) => `แก้ล่าสุด ${t}`,
   totalLength: (total: string) => `ความยาวรวม ${total}`,
-  soundcheck: (t: string) => `ซาวด์เช็ค ${t}`
+  soundcheck: (t: string) => `ซาวด์เช็ค ${t}`,
+  zipAll: (n: number, size: string) =>
+    `โหลดทุกไฟล์ (ZIP) · ${n} ไฟล์ · ${size}`,
+  zipBand: (n: number, size: string) => `โหลดไฟล์ทั้งวง · ${n} ไฟล์ · ${size}`,
+  zipProgress: (done: number, n: number, size?: string) =>
+    `กำลังโหลด ${done}/${n}${size ? ` · ${size}` : ''}`,
+  zipDone: 'โหลดเสร็จแล้ว',
+  zipFail: 'โหลดไม่สำเร็จ แตะเพื่อลองใหม่',
+  zipFallback:
+    'เบราว์เซอร์นี้รวมเป็น ZIP ไม่ได้ จะโหลดแยกทีละไฟล์ ถ้าอยากได้ ZIP ไฟล์เดียว ใช้ Chrome หรือ Edge บนคอม'
 }
 
 export type Dict = typeof th
@@ -217,6 +232,12 @@ const en: Dict = {
   remove: 'Remove song',
   removeConfirm: 'Tap again to remove',
   addSong: 'Add song',
+  addTalk: 'Add a talk',
+  talk: 'Talk',
+  talkTitle: 'Name (optional)',
+  talkNotePh: 'What should the screen show? Anything else for the crew',
+  removeTalk: 'Remove this talk',
+  metaTalk: 'Talk, no audio',
   firstSong: 'Add the first song of your set',
   ready: 'Ready',
   incomplete: 'Incomplete',
@@ -275,7 +296,15 @@ const en: Dict = {
   nothingYet: 'This band has not filled in a setlist yet',
   lastEdit: t => `Last edit ${t}`,
   totalLength: total => `Total ${total}`,
-  soundcheck: t => `Sound check ${t}`
+  soundcheck: t => `Sound check ${t}`,
+  zipAll: (n, size) => `Download all (ZIP) · ${n} files · ${size}`,
+  zipBand: (n, size) => `Download band files · ${n} files · ${size}`,
+  zipProgress: (done, n, size) =>
+    `Downloading ${done}/${n}${size ? ` · ${size}` : ''}`,
+  zipDone: 'Downloaded',
+  zipFail: 'Download failed. Tap to retry',
+  zipFallback:
+    "This browser can't build a ZIP, so files download one by one. For a single ZIP, use Chrome or Edge on a computer."
 }
 
 const dicts: Record<Lang, Dict> = { th, en }

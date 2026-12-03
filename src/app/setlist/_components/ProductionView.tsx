@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   isNotFound,
   setlistApi,
@@ -17,6 +17,14 @@ import {
   stageTime
 } from '../_lib/format'
 import { useLang, type Dict, type Lang } from '../_lib/i18n'
+import {
+  bandEntries,
+  bandFolder,
+  clean,
+  saveFiles,
+  zipSupported,
+  type ZipEntry
+} from '../_lib/zip'
 import {
   HeaderLane,
   LangSwitch,
@@ -48,6 +56,7 @@ export function ProductionView({ token }: { token: string }) {
 
   const data = query.data
   const bands = data?.bands ?? []
+  const allFiles = bands.flatMap((b, i) => bandEntries(b, bandFolder(b, i)))
   const done = bands.filter(b => b.status === 'complete').length
   const changed = bands.filter(b => b.status === 'changed').length
 
@@ -81,8 +90,16 @@ export function ProductionView({ token }: { token: string }) {
                 <MarkPrint className="h-4 w-4" />
                 {t.print}
               </button>
+              <ZipButton
+                dark
+                name={`${clean(data.event.name)}.zip`}
+                entries={allFiles}
+                label={t.zipAll}
+                t={t}
+              />
               <span className="text-sm text-white/85">{t.autoRefresh}</span>
             </div>
+            <ZipHint files={allFiles.length} t={t} />
           </>
         ) : (
           <div className="mt-3 h-24 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none" />
@@ -90,8 +107,8 @@ export function ProductionView({ token }: { token: string }) {
       </HeaderLane>
 
       <main className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-6 md:px-8 print:max-w-none print:space-y-3 print:px-0 print:pt-3">
-        {bands.map(b => (
-          <BandSheet key={b.id} band={b} t={t} lang={lang} />
+        {bands.map((b, i) => (
+          <BandSheet key={b.id} band={b} index={i} t={t} lang={lang} />
         ))}
       </main>
     </div>
@@ -100,13 +117,16 @@ export function ProductionView({ token }: { token: string }) {
 
 function BandSheet({
   band: b,
+  index,
   t,
   lang
 }: {
   band: ProductionBand
+  index: number
   t: Dict
   lang: Lang
 }) {
+  const folder = bandFolder(b, index)
   const total = b.songs.reduce((s, x) => s + (x.duration_sec ?? 0), 0)
   const over = b.set_minutes ? total - b.set_minutes * 60 : 0
   const stamp =
@@ -152,6 +172,14 @@ function BandSheet({
               </span>
             )}
           </p>
+          <div className="mt-2 print:hidden">
+            <ZipButton
+              name={`${folder}.zip`}
+              entries={bandEntries(b, folder)}
+              label={t.zipBand}
+              t={t}
+            />
+          </div>
         </div>
         <StatusBadge status={b.status} t={t} />
       </div>
@@ -241,13 +269,23 @@ function BandSheet({
                         {s.position}
                       </td>
                       <td className="py-2.5 pr-3 font-bold text-likq-ink">
-                        {s.title}
+                        {s.is_talk && (
+                          <span className="mr-1.5 inline-block rounded-full bg-likq-lavender-pale px-2 py-0.5 text-xs">
+                            {t.talk}
+                          </span>
+                        )}
+                        {/* A talk left unnamed reads as just the chip. */}
+                        {s.is_talk && s.title.trim().toLowerCase() === 'talk'
+                          ? null
+                          : s.title}
                       </td>
                       <td className="py-2.5 pr-3 tabular-nums">
                         {s.duration_sec ? formatDuration(s.duration_sec) : ''}
                       </td>
                       <td className="max-w-[12rem] py-2.5 pr-3">
-                        {s.is_live ? (
+                        {s.is_talk ? (
+                          <span className="font-bold">{t.metaTalk}</span>
+                        ) : s.is_live ? (
                           <span className="font-bold">{t.metaLive}</span>
                         ) : s.is_combined ? (
                           <>
@@ -324,6 +362,87 @@ function ScreenCell({
   if (s.screen_mode === 'own' && s.screen)
     return <FileLink media={s.screen} t={t} since={since} />
   return <>{bandScreen ? t.metaScreenBand : t.noScreen}</>
+}
+
+/** One ZIP of the given files (Chrome/Edge on a computer), or each file in turn elsewhere. */
+function ZipButton({
+  name,
+  entries,
+  label,
+  t,
+  dark
+}: {
+  name: string
+  entries: ZipEntry[]
+  label: (n: number, size: string) => string
+  t: Dict
+  dark?: boolean
+}) {
+  const [state, setState] = useState<
+    { files: number; bytes: number } | 'done' | 'error' | null
+  >(null)
+  const shown = useRef(0)
+  if (entries.length === 0) return null
+  const busy = typeof state === 'object' && state !== null
+  const total = entries.reduce((n, e) => n + (e.media.size ?? 0), 0)
+
+  const run = async () => {
+    const zip = zipSupported()
+    setState({ files: 0, bytes: 0 })
+    try {
+      await saveFiles(name, entries, (files, bytes) => {
+        // Bytes arrive in small chunks: repaint a few times a second, not per chunk.
+        const now = performance.now()
+        if (now - shown.current < 250) return
+        shown.current = now
+        setState({ files, bytes: zip ? bytes : -1 })
+      })
+      setState('done')
+    } catch (e) {
+      setState((e as Error)?.name === 'AbortError' ? null : 'error')
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={run}
+      disabled={busy}
+      aria-live="polite"
+      className={
+        dark
+          ? 'inline-flex min-h-11 items-center gap-2 rounded-full border border-white/45 px-5 text-sm font-bold text-white transition-colors duration-300 hover:bg-white hover:text-likq-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-progress disabled:opacity-80'
+          : `inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-bold text-likq-navy ring-1 ring-inset ring-likq-ink/20 transition-colors duration-300 hover:bg-likq-lavender-pale disabled:cursor-progress disabled:opacity-80 ${focusRing}`
+      }
+    >
+      <MarkDownload className="h-4 w-4 shrink-0" />
+      <span className="tabular-nums">
+        {busy
+          ? t.zipProgress(
+              state.files,
+              entries.length,
+              state.bytes > 0 ? formatBytes(state.bytes) : undefined
+            )
+          : state === 'done'
+            ? t.zipDone
+            : state === 'error'
+              ? t.zipFail
+              : label(entries.length, formatBytes(total))}
+      </span>
+    </button>
+  )
+}
+
+/** Said up front, so nobody waits for a ZIP their browser cannot build. */
+function ZipHint({ files, t }: { files: number; t: Dict }) {
+  const [can, setCan] = useState(true)
+  useEffect(() => setCan(zipSupported()), [])
+  if (can || files === 0) return null
+  return (
+    <p className="mt-3 max-w-xl text-sm text-white/85 print:hidden">
+      {t.zipFallback}
+    </p>
+  )
 }
 
 function FileLink({

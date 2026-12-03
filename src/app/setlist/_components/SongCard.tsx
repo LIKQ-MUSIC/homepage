@@ -15,7 +15,8 @@ import {
   MarkUp
 } from './marks'
 
-export type Sound = 'bt' | 'combined' | 'live'
+/** `talk` is a Talk segment: no sound file, just a length, a screen and a note. */
+export type Sound = 'bt' | 'combined' | 'live' | 'talk'
 
 export type SectionDraft = { key: string; cue: string; media: Media | null }
 
@@ -40,9 +41,10 @@ export const newKey = () => `k${Date.now().toString(36)}${(seq++).toString(36)}`
 
 // Only the sound decides "ready": the screen is optional, an empty upload falls back to the band's file.
 export const songReady = (s: SongDraft) =>
-  !!s.title.trim() &&
   parseDuration(s.durationText) !== null &&
-  (s.sound === 'live' || !!(s.sound === 'combined' ? s.combined : s.bt))
+  (s.sound === 'talk' ||
+    (!!s.title.trim() &&
+      (s.sound === 'live' || !!(s.sound === 'combined' ? s.combined : s.bt))))
 
 /** A song is a card: collapsed it reads like a line of the run sheet, open it is the whole brief for that song. */
 export function SongCard({
@@ -96,8 +98,10 @@ export function SongCard({
     return () => clearTimeout(timer)
   }, [confirmRemove])
 
-  const soundMeta =
-    song.sound === 'live'
+  const talk = song.sound === 'talk'
+  const soundMeta = talk
+    ? null
+    : song.sound === 'live'
       ? t.metaLive
       : song.sound === 'combined'
         ? song.combined
@@ -205,7 +209,7 @@ export function SongCard({
               <span
                 className={`block truncate font-bold ${song.title.trim() ? 'text-likq-ink' : 'text-likq-obsidian/70'}`}
               >
-                {song.title.trim() || t.untitled}
+                {song.title.trim() || (talk ? t.talk : t.untitled)}
               </span>
               <span className="block truncate text-sm">
                 {open ? t.editing : meta || t.songN(index + 1)}
@@ -255,12 +259,13 @@ export function SongCard({
         <div className="grid grid-cols-[1fr_6.5rem] gap-3">
           <div className="min-w-0">
             <label htmlFor={`${id}-title`} className={labelClass}>
-              {t.title}
+              {talk ? t.talkTitle : t.title}
             </label>
             <input
               id={`${id}-title`}
               data-song-title={song.key}
               className={inputClass}
+              placeholder={talk ? t.talk : undefined}
               value={song.title}
               maxLength={200}
               autoComplete="off"
@@ -273,6 +278,7 @@ export function SongCard({
             </label>
             <input
               id={`${id}-dur`}
+              data-song-dur={song.key}
               className={`${inputClass} tabular-nums ${durationInvalid ? '!border-red-600' : ''}`}
               inputMode="decimal"
               placeholder="3.40"
@@ -295,17 +301,19 @@ export function SongCard({
           </p>
         )}
 
-        <Choice
-          name={`${id}-sound`}
-          legend={t.mode}
-          value={song.sound}
-          onChange={sound => onChange({ sound })}
-          options={[
-            { value: 'bt', label: t.bt },
-            { value: 'combined', label: t.combined },
-            { value: 'live', label: t.live }
-          ]}
-        />
+        {!talk && (
+          <Choice
+            name={`${id}-sound`}
+            legend={t.mode}
+            value={song.sound}
+            onChange={sound => onChange({ sound })}
+            options={[
+              { value: 'bt', label: t.bt },
+              { value: 'combined', label: t.combined },
+              { value: 'live', label: t.live }
+            ]}
+          />
+        )}
 
         {/* Every file field stays mounted while its mode is off: switching must not cancel an upload. */}
         <div hidden={song.sound !== 'bt'}>
@@ -448,7 +456,7 @@ export function SongCard({
             className={`${inputClass} min-h-20 resize-y leading-relaxed [field-sizing:content]`}
             value={song.note}
             maxLength={1000}
-            placeholder={t.notePh}
+            placeholder={talk ? t.talkNotePh : t.notePh}
             onChange={e => onChange({ note: e.target.value })}
           />
         </div>
@@ -466,7 +474,7 @@ export function SongCard({
             }`}
           >
             <MarkBin className="h-4 w-4" />
-            {confirmRemove ? t.removeConfirm : t.remove}
+            {confirmRemove ? t.removeConfirm : talk ? t.removeTalk : t.remove}
           </button>
         </div>
       </div>

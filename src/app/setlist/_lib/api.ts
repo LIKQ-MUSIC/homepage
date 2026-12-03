@@ -91,6 +91,8 @@ export type SaveResult = {
 }
 
 export type ProductionBand = Omit<BandDetail['band'], 'screen'> & {
+  /** Organiser-set free text ("10:20", "17:00-18:00"); empty when none. Production page only. */
+  soundcheck?: string
   screen: Media | null
   songs: SongRow[]
 }

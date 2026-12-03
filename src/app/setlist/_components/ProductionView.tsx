@@ -131,6 +131,11 @@ function BandSheet({
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-bold text-likq-ink">{b.name}</h2>
           <p className="text-sm tabular-nums">
+            {b.soundcheck && (
+              <span className="mr-2 inline-block rounded-full bg-likq-lavender-pale px-2 py-0.5 text-xs font-bold text-likq-ink">
+                {t.soundcheck(b.soundcheck)}
+              </span>
+            )}
             {[
               b.songs.length > 0 && t.totalLength(formatDuration(total)),
               b.set_minutes && t.minutes(b.set_minutes),

@@ -1,0 +1,306 @@
+'use client'
+
+import { useQuery } from '@tanstack/react-query'
+import React from 'react'
+import {
+  isNotFound,
+  setlistApi,
+  type Media,
+  type ProductionBand
+} from '../_lib/api'
+import {
+  formatBytes,
+  formatDate,
+  formatDuration,
+  formatStamp,
+  stageTime
+} from '../_lib/format'
+import { useLang, type Dict, type Lang } from '../_lib/i18n'
+import {
+  HeaderLane,
+  LangSwitch,
+  Notice,
+  StatusBadge,
+  focusRing
+} from './chrome'
+import { MarkAlert, MarkDownload, MarkPrint, MarkScreen } from './marks'
+
+/** The crew's run sheet: every band in running order, what plays, what shows, what changed. */
+export function ProductionView({ token }: { token: string }) {
+  const { lang, t } = useLang()
+  const query = useQuery({
+    queryKey: ['setlist-production', token],
+    queryFn: () => setlistApi.production(token),
+    retry: (n, e) => !isNotFound(e) && n < 2,
+    // Also keeps the signed download links (1 hour) fresh.
+    refetchInterval: 60_000
+  })
+
+  if (query.isError && !query.data) {
+    return (
+      <Notice
+        title={isNotFound(query.error) ? t.notFound : t.loadError}
+        hint={isNotFound(query.error) ? t.notFoundHint : undefined}
+      />
+    )
+  }
+
+  const data = query.data
+  const bands = data?.bands ?? []
+  const done = bands.filter(b => b.status === 'complete').length
+  const changed = bands.filter(b => b.status === 'changed').length
+
+  return (
+    <div className="pb-20 print:pb-0">
+      <HeaderLane wide>
+        <div className="flex justify-end print:hidden">
+          <LangSwitch />
+        </div>
+        {data ? (
+          <>
+            <h1 className="display-mixed mt-3 text-4xl print:text-3xl">
+              {data.event.name}
+            </h1>
+            <p className="mt-2 text-sm text-white/90 print:text-likq-obsidian">
+              {[
+                data.event.event_date &&
+                  formatDate(data.event.event_date, lang),
+                t.prodSummary(done, bands.length),
+                changed > 0 && t.prodChanged(changed)
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-3 print:hidden">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/45 px-5 text-sm font-bold text-white transition-colors duration-300 hover:bg-white hover:text-likq-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <MarkPrint className="h-4 w-4" />
+                {t.print}
+              </button>
+              <span className="text-sm text-white/85">{t.autoRefresh}</span>
+            </div>
+          </>
+        ) : (
+          <div className="mt-3 h-24 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none" />
+        )}
+      </HeaderLane>
+
+      <main className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-6 md:px-8 print:max-w-none print:space-y-3 print:px-0 print:pt-3">
+        {bands.map(b => (
+          <BandSheet key={b.id} band={b} t={t} lang={lang} />
+        ))}
+      </main>
+    </div>
+  )
+}
+
+function BandSheet({
+  band: b,
+  t,
+  lang
+}: {
+  band: ProductionBand
+  t: Dict
+  lang: Lang
+}) {
+  const total = b.songs.reduce((s, x) => s + (x.duration_sec ?? 0), 0)
+  const over = b.set_minutes ? total - b.set_minutes * 60 : 0
+  const stamp =
+    b.status === 'changed'
+      ? b.content_updated_at
+      : (b.submitted_at ?? b.content_updated_at)
+  // Files uploaded after the last send are what the crew must re-download.
+  const since = b.status === 'changed' ? b.submitted_at : null
+
+  return (
+    <section
+      className={`break-inside-avoid rounded-[1.75rem] bg-white p-5 md:p-6 print:rounded-none print:p-0 print:shadow-none ${
+        b.status === 'changed'
+          ? 'shadow-[inset_0_0_0_2px_#FCA5A5]'
+          : 'shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)]'
+      }`}
+    >
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <span className="font-nunito text-2xl font-bold tabular-nums text-likq-ink">
+          {stageTime(b.stage_time) ?? ''}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-bold text-likq-ink">{b.name}</h2>
+          <p className="text-sm tabular-nums">
+            {[
+              b.songs.length > 0 && t.totalLength(formatDuration(total)),
+              b.set_minutes && t.minutes(b.set_minutes),
+              stamp &&
+                (b.status === 'complete'
+                  ? t.sentAt(formatStamp(stamp, lang))
+                  : t.lastEdit(formatStamp(stamp, lang)))
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            {over > 0 && (
+              <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800">
+                {t.over(formatDuration(over))}
+              </span>
+            )}
+          </p>
+        </div>
+        <StatusBadge status={b.status} t={t} />
+      </div>
+
+      {b.status === 'empty' ? (
+        <p className="mt-4 text-sm">{t.nothingYet}</p>
+      ) : (
+        <>
+          <div className="mt-4 grid gap-3 md:grid-cols-[1fr_minmax(0,18rem)]">
+            <div className="rounded-[1.25rem] bg-likq-lavender-pale px-4 py-3">
+              <p className="text-sm font-bold text-likq-ink">{t.mcLabel}</p>
+              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                {b.mc_intro || '…'}
+              </p>
+              {(b.contact_name || b.contact_phone) && (
+                <p className="mt-2 text-sm">
+                  {t.contact}: {b.contact_name}{' '}
+                  {b.contact_phone && (
+                    <a
+                      href={`tel:${b.contact_phone}`}
+                      className={`font-bold text-likq-navy underline-offset-4 hover:underline ${focusRing}`}
+                    >
+                      {b.contact_phone}
+                    </a>
+                  )}
+                </p>
+              )}
+            </div>
+            <div className="rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/12">
+              <p className="flex items-center gap-1.5 text-sm font-bold text-likq-ink">
+                <MarkScreen className="h-4 w-4" />
+                {t.bandScreen}
+              </p>
+              <div className="mt-1">
+                <FileLink
+                  media={b.screen}
+                  t={t}
+                  empty={t.noScreen}
+                  since={since}
+                />
+              </div>
+            </div>
+          </div>
+
+          {b.songs.length > 0 && (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-left text-sm">
+                <thead>
+                  <tr className="whitespace-nowrap text-likq-ink">
+                    <th scope="col" className="w-8 py-2 pr-2 font-bold">
+                      #
+                    </th>
+                    <th scope="col" className="py-2 pr-3 font-bold">
+                      {t.colSong}
+                    </th>
+                    <th scope="col" className="w-16 py-2 pr-3 font-bold">
+                      {t.colLength}
+                    </th>
+                    <th scope="col" className="py-2 pr-3 font-bold">
+                      {t.colBt}
+                    </th>
+                    <th scope="col" className="py-2 pr-3 font-bold">
+                      {t.colScreen}
+                    </th>
+                    <th scope="col" className="py-2 font-bold">
+                      {t.colNote}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.songs.map(s => (
+                    <tr
+                      key={s.id}
+                      className="border-t border-likq-ink/10 align-top"
+                    >
+                      <td className="py-2.5 pr-2 font-nunito font-bold tabular-nums text-likq-ink">
+                        {s.position}
+                      </td>
+                      <td className="py-2.5 pr-3 font-bold text-likq-ink">
+                        {s.title}
+                      </td>
+                      <td className="py-2.5 pr-3 tabular-nums">
+                        {s.duration_sec ? formatDuration(s.duration_sec) : ''}
+                      </td>
+                      <td className="max-w-[12rem] py-2.5 pr-3">
+                        {s.is_live ? (
+                          <span className="font-bold">{t.metaLive}</span>
+                        ) : (
+                          <FileLink
+                            media={s.bt}
+                            t={t}
+                            empty={t.metaNoBt}
+                            since={since}
+                          />
+                        )}
+                      </td>
+                      <td className="max-w-[12rem] py-2.5 pr-3">
+                        {s.screen ? (
+                          <FileLink media={s.screen} t={t} since={since} />
+                        ) : b.screen ? (
+                          t.metaScreenBand
+                        ) : (
+                          t.noScreen
+                        )}
+                      </td>
+                      <td className="whitespace-pre-line py-2.5 leading-relaxed">
+                        {s.note}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function FileLink({
+  media,
+  t,
+  empty,
+  since
+}: {
+  media: Media | null
+  t: Dict
+  empty?: string
+  since?: string | null
+}) {
+  if (!media)
+    return <span className="text-likq-obsidian/80">{empty ?? ''}</span>
+  const isNew = !!since && !!media.uploaded_at && media.uploaded_at > since
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+      <a
+        href={media.download_url ?? media.url}
+        className={`group inline-flex max-w-full items-center gap-1.5 rounded-full text-likq-navy ${focusRing}`}
+        title={`${t.download} ${media.filename}`}
+      >
+        <MarkDownload className="h-4 w-4 shrink-0" />
+        <span className="truncate font-bold underline-offset-4 group-hover:underline">
+          {media.filename}
+        </span>
+        <span className="shrink-0 text-xs text-likq-obsidian print:hidden">
+          {formatBytes(media.size)}
+        </span>
+      </a>
+      {isNew && (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800 ring-1 ring-inset ring-red-300">
+          <MarkAlert className="h-3.5 w-3.5" />
+          {t.newFile}
+        </span>
+      )}
+    </span>
+  )
+}

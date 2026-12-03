@@ -153,27 +153,26 @@ function DaySchedule({ bands, t }: { bands: ProductionBand[]; t: Dict }) {
   return (
     <section className="break-inside-avoid rounded-[1.75rem] bg-white p-5 shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)] md:p-6 print:rounded-none print:p-0 print:shadow-none">
       <h2 className="text-xl font-bold text-likq-ink">{t.daySchedule}</h2>
-      <ol className="mt-3">
+      {/* One grid for all rows (subgrid), so times line up but take only the width they need. */}
+      <ol className="mt-3 grid grid-cols-[fit-content(9rem)_1fr] gap-x-4">
         {rows.map(r => (
           <li
             key={`${r.band.id}-${r.check}`}
-            className="grid grid-cols-[6.5rem_6.5rem_1fr] items-center gap-x-3 border-t border-likq-ink/10 py-2.5 text-sm first:border-t-0 md:grid-cols-[8rem_7rem_1fr]"
+            className="col-span-2 grid grid-cols-subgrid items-baseline border-t border-likq-ink/10 py-2.5 text-sm first:border-t-0"
           >
             <span className="font-nunito text-base font-bold tabular-nums text-likq-ink">
               {r.time}
             </span>
-            <span>
+            <span className="min-w-0 font-bold text-likq-ink">
               <span
-                className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                className={`mr-2 inline-block rounded-full px-2 py-0.5 text-xs ${
                   r.check
-                    ? 'bg-likq-lavender-pale text-likq-ink'
-                    : 'text-likq-ink ring-1 ring-inset ring-likq-ink/25'
+                    ? 'bg-likq-lavender-pale'
+                    : 'ring-1 ring-inset ring-likq-ink/25'
                 }`}
               >
                 {r.check ? t.kindCheck : t.kindShow}
               </span>
-            </span>
-            <span className="min-w-0 break-words font-bold text-likq-ink">
               {r.band.name}
             </span>
           </li>

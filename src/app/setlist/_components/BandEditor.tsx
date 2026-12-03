@@ -35,6 +35,7 @@ type Draft = {
   contact_name: string
   contact_phone: string
   mc_intro: string
+  production_note: string
   screen: Media | null
   songs: SongDraft[]
 }
@@ -46,6 +47,7 @@ function toDraft(d: BandDetail): Draft {
     contact_name: d.band.contact_name,
     contact_phone: d.band.contact_phone,
     mc_intro: d.band.mc_intro,
+    production_note: d.band.production_note ?? '',
     screen: d.band.screen,
     songs: d.songs.map(s => ({
       key: s.id,
@@ -72,6 +74,7 @@ function toBody(d: Draft): SaveBody {
     contact_name: d.contact_name,
     contact_phone: d.contact_phone,
     mc_intro: d.mc_intro,
+    production_note: d.production_note,
     screen_media_id: d.screen?.id ?? null,
     songs: d.songs.map(s => ({
       title: s.title,
@@ -603,6 +606,19 @@ function BandInfoCard({
             t={t}
           />
           <p className="mt-1.5 text-sm">{t.bandScreenHint}</p>
+        </div>
+        <div>
+          <label htmlFor={`${id}-note`} className={labelClass}>
+            {t.note}
+          </label>
+          <textarea
+            id={`${id}-note`}
+            className={`${inputClass} min-h-24 resize-y leading-relaxed`}
+            value={draft.production_note}
+            maxLength={2000}
+            placeholder={t.bandNotePh}
+            onChange={e => onChange({ production_note: e.target.value })}
+          />
         </div>
       </div>
     </li>

@@ -151,6 +151,16 @@ function BandSheet({
         <StatusBadge status={b.status} t={t} />
       </div>
 
+      {/* Shown even before the band starts: the organiser may have pre-filled it. */}
+      {b.production_note && (
+        <div className="mt-4 rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/12">
+          <p className="text-sm font-bold text-likq-ink">{t.colNote}</p>
+          <p className="mt-1 whitespace-pre-line leading-relaxed">
+            {b.production_note}
+          </p>
+        </div>
+      )}
+
       {b.status === 'empty' ? (
         <p className="mt-4 text-sm">{t.nothingYet}</p>
       ) : (

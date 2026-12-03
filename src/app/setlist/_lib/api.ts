@@ -55,6 +55,7 @@ export type BandDetail = {
     contact_name: string
     contact_phone: string
     mc_intro: string
+    production_note: string
     screen: Media | null
     submitted_at: string | null
     content_updated_at: string | null
@@ -67,6 +68,7 @@ export type SaveBody = {
   contact_name: string
   contact_phone: string
   mc_intro: string
+  production_note: string
   screen_media_id: string | null
   songs: {
     title: string

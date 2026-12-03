@@ -63,6 +63,22 @@ export default {
           muted: '#ABB6C6',
           line: 'rgba(190, 173, 196, 0.16)'
         },
+        // LIKQ 2026 brand tokens, used by /setlist (same values as develop).
+        likq: {
+          navy: '#2242DA',
+          'navy-deep': '#1A34B4',
+          lavender: '#C075E4',
+          'lavender-pale': '#F2E9FB',
+          ink: '#10069F',
+          obsidian: '#3B353C',
+          paper: '#FAF8FF',
+          beam1: '#10069F',
+          beam2: '#2242DA',
+          beam3: '#5766E0',
+          beam4: '#9B6BE8',
+          beam5: '#C075E4',
+          beam6: '#E0C4F2'
+        },
         y2k: {
           cobalt: '#3B1EFF',
           pink: '#FF3AA5',
@@ -84,6 +100,13 @@ export default {
       },
       fontFamily: {
         sans: ['var(--font-noto-sans-thai)', 'var(--font-inter)', 'sans-serif'],
+        seed: ['var(--font-line-seed)', 'Noto Sans Thai', 'sans-serif'],
+        nunito: [
+          'var(--font-nunito)',
+          'var(--font-line-seed)',
+          'system-ui',
+          'sans-serif'
+        ],
         prompt: ['var(--font-prompt)'],
         archivo: ['var(--font-archivo)', 'sans-serif'],
         pixel: ['"Press Start 2P"', 'ui-monospace', 'monospace'],

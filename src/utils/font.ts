@@ -1,4 +1,17 @@
-import { Archivo, Inter, Noto_Sans_Thai, Prompt } from 'next/font/google'
+import {
+  Archivo,
+  Inter,
+  Noto_Sans_Thai,
+  Nunito,
+  Prompt
+} from 'next/font/google'
+
+export const nunito = Nunito({
+  weight: 'variable',
+  subsets: ['latin'],
+  variable: '--font-nunito',
+  display: 'swap'
+})
 
 export const archivo = Archivo({
   weight: 'variable',

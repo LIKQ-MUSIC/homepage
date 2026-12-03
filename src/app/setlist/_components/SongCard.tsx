@@ -176,7 +176,7 @@ export function SongCard({
               ].map(o => (
                 <label
                   key={String(o.live)}
-                  className={`flex min-h-10 flex-1 cursor-pointer items-center justify-center rounded-[10px] px-2 text-center text-sm transition-colors duration-300 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-likq-ink ${
+                  className={`flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-[10px] px-2 text-center text-sm transition-colors duration-300 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-likq-ink ${
                     song.is_live === o.live
                       ? 'bg-likq-ink font-bold text-white'
                       : 'text-likq-ink'
@@ -236,7 +236,7 @@ export function SongCard({
                   setOwnScreen(false)
                   onChange({ screen: null })
                 }}
-                className={`mt-1 min-h-9 text-sm text-likq-navy underline underline-offset-4 ${focusRing}`}
+                className={`mt-1 min-h-11 text-sm text-likq-navy underline underline-offset-4 ${focusRing}`}
               >
                 {t.backToBand}
               </button>
@@ -258,7 +258,7 @@ export function SongCard({
               <button
                 type="button"
                 onClick={() => setOwnScreen(true)}
-                className={`mt-1 min-h-9 text-likq-navy underline underline-offset-4 ${focusRing}`}
+                className={`min-h-11 text-likq-navy underline underline-offset-4 ${focusRing}`}
               >
                 {t.ownScreen}
               </button>

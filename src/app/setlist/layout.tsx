@@ -6,7 +6,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false }
 }
 
-export default function SetlistLayout({ children }: { children: React.ReactNode }) {
+export default function SetlistLayout({
+  children
+}: {
+  children: React.ReactNode
+}) {
   return (
     <div className="min-h-dvh bg-likq-paper font-seed text-likq-obsidian selection:bg-likq-beam6 selection:text-likq-ink print:bg-white">
       {children}

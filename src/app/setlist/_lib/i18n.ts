@@ -99,7 +99,8 @@ const th = {
   submitFail: 'ส่งไม่สำเร็จ ลองอีกครั้ง',
 
   production: 'สำหรับทีม production',
-  prodSummary: (done: number, total: number) => `เสร็จแล้ว ${done} จาก ${total} วง`,
+  prodSummary: (done: number, total: number) =>
+    `เสร็จแล้ว ${done} จาก ${total} วง`,
   prodChanged: (n: number) => `แก้หลังส่ง ${n} วง`,
   print: 'พิมพ์ run sheet',
   autoRefresh: 'อัปเดตเองทุก 1 นาที',
@@ -122,7 +123,8 @@ export type Dict = typeof th
 const en: Dict = {
   langName: 'Language',
   notFound: 'This link was not found',
-  notFoundHint: 'It may be mistyped or retired. Ask the organiser for a new link.',
+  notFoundHint:
+    'It may be mistyped or retired. Ask the organiser for a new link.',
   loadError: 'Could not load this page',
   retry: 'Try again',
   status: {
@@ -131,21 +133,22 @@ const en: Dict = {
     complete: 'Complete',
     changed: 'Changed after sending'
   },
-  stageAt: (time) => `On stage ${time}`,
-  minutes: (n) => `${n} min`,
-  songsCount: (n) => `${n} ${n === 1 ? 'song' : 'songs'}`,
+  stageAt: time => `On stage ${time}`,
+  minutes: n => `${n} min`,
+  songsCount: n => `${n} ${n === 1 ? 'song' : 'songs'}`,
 
   pickTitle: 'Pick your band',
-  pickHint: 'Fill in your set song by song. It saves as you go, and you can come back any time.',
+  pickHint:
+    'Fill in your set song by song. It saves as you go, and you can come back any time.',
   doneCount: (a, b) => `${a} of ${b} bands complete`,
   missingBand: 'Band not listed? Message the organiser in the group.',
   emptyEvent: 'The organiser has not added any bands yet.',
 
   allBands: 'All bands',
   meterOf: (total, slot) => `${total} of ${slot}`,
-  meterTotal: (total) => `${total} total`,
-  left: (x) => `${x} left`,
-  over: (x) => `${x} over`,
+  meterTotal: total => `${total} total`,
+  left: x => `${x} left`,
+  over: x => `${x} over`,
   meterLabel: 'Total song length against your set time',
 
   bandInfo: 'Band and MC',
@@ -157,7 +160,7 @@ const en: Dict = {
   bandScreenHint: 'Plays for every song that has no screen file of its own',
   bandInfoMissing: 'No MC intro yet',
 
-  songN: (n) => `Song ${n}`,
+  songN: n => `Song ${n}`,
   title: 'Song title',
   duration: 'Length',
   durationBad: 'Use min.sec, e.g. 3.40',
@@ -192,7 +195,7 @@ const en: Dict = {
   noFile: 'No file yet',
   replaceFile: 'Replace',
   removeFile: 'Remove',
-  uploading: (p) => `Uploading ${p}%`,
+  uploading: p => `Uploading ${p}%`,
   uploaded: 'Uploaded',
   uploadFail: 'Upload failed. Choose the file again.',
   tooBig: 'File is over 2 GB',
@@ -200,22 +203,22 @@ const en: Dict = {
   cancel: 'Cancel',
 
   saving: 'Saving',
-  saved: (t) => `Saved ${t}`,
+  saved: t => `Saved ${t}`,
   savedShort: 'Saved',
   saveFail: 'Not saved. Retrying',
   notSent: 'Not sent yet',
   submit: 'Complete, send to production',
   resubmit: 'Send again',
-  sentAt: (t) => `Sent ${t}`,
+  sentAt: t => `Sent ${t}`,
   changedHint: 'Edited after sending',
-  missingSongs: (n) => `${n} ${n === 1 ? 'song' : 'songs'} incomplete`,
+  missingSongs: n => `${n} ${n === 1 ? 'song' : 'songs'} incomplete`,
   noSongs: 'No songs yet',
   waitUploads: 'Wait for uploads to finish',
   submitFail: 'Could not send. Try again.',
 
   production: 'Production',
   prodSummary: (done, total) => `${done} of ${total} bands complete`,
-  prodChanged: (n) => `${n} changed after sending`,
+  prodChanged: n => `${n} changed after sending`,
   print: 'Print run sheet',
   autoRefresh: 'Refreshes every minute',
   colSong: 'Song',
@@ -228,8 +231,8 @@ const en: Dict = {
   contact: 'Contact',
   mcLabel: 'MC intro',
   nothingYet: 'This band has not filled in a setlist yet',
-  lastEdit: (t) => `Last edit ${t}`,
-  totalLength: (total) => `Total ${total}`
+  lastEdit: t => `Last edit ${t}`,
+  totalLength: total => `Total ${total}`
 }
 
 const dicts: Record<Lang, Dict> = { th, en }
@@ -243,7 +246,7 @@ function read(): Lang {
 export function setLang(lang: Lang) {
   localStorage.setItem(KEY, lang)
   document.documentElement.lang = lang
-  listeners.forEach((fn) => fn())
+  listeners.forEach(fn => fn())
 }
 
 function subscribe(fn: () => void) {

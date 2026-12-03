@@ -9,15 +9,21 @@ import { MarkAlert, MarkCheck } from './marks'
 export function LangSwitch() {
   const { lang, t } = useLang()
   return (
-    <div role="group" aria-label={t.langName} className="flex shrink-0 rounded-full p-0.5 ring-1 ring-inset ring-white/35">
-      {(['th', 'en'] as const).map((l) => (
+    <div
+      role="group"
+      aria-label={t.langName}
+      className="flex shrink-0 rounded-full p-0.5 ring-1 ring-inset ring-white/35"
+    >
+      {(['th', 'en'] as const).map(l => (
         <button
           key={l}
           type="button"
           aria-pressed={lang === l}
           onClick={() => setLang(l)}
-          className={`min-h-9 min-w-11 rounded-full px-3 text-xs font-bold uppercase transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-            lang === l ? 'bg-white text-likq-ink' : 'text-white/90 hover:text-white'
+          className={`min-h-11 min-w-11 rounded-full px-3 text-xs font-bold uppercase transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            lang === l
+              ? 'bg-white text-likq-ink'
+              : 'text-white/90 hover:text-white'
           }`}
         >
           {l}
@@ -28,10 +34,20 @@ export function LangSwitch() {
 }
 
 /** The ink lane every setlist screen opens with. */
-export function HeaderLane({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
+export function HeaderLane({
+  children,
+  wide
+}: {
+  children: React.ReactNode
+  wide?: boolean
+}) {
   return (
     <header className="bg-gradient-to-b from-likq-ink to-likq-navy-deep text-white print:bg-none print:text-likq-ink">
-      <div className={`mx-auto w-full px-5 pb-6 pt-4 md:px-8 ${wide ? 'max-w-5xl' : 'max-w-2xl'}`}>{children}</div>
+      <div
+        className={`mx-auto w-full px-5 pb-6 pt-4 md:px-8 ${wide ? 'max-w-5xl' : 'max-w-2xl'}`}
+      >
+        {children}
+      </div>
     </header>
   )
 }
@@ -55,7 +71,15 @@ export function StatusBadge({ status, t }: { status: Status; t: Dict }) {
   )
 }
 
-export function Notice({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
+export function Notice({
+  title,
+  hint,
+  action
+}: {
+  title: string
+  hint?: string
+  action?: React.ReactNode
+}) {
   return (
     <div className="mx-auto max-w-md px-5 py-20 text-center">
       <h1 className="text-2xl font-bold text-likq-ink">{title}</h1>

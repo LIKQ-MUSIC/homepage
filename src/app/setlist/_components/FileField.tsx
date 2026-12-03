@@ -47,7 +47,8 @@ export function FileField({
     setError(null)
     const type = contentTypeOf(file)
     if (file.size > MAX) return setError(t.tooBig)
-    if (!ALLOWED.test(type) && type !== 'application/octet-stream') return setError(t.badType)
+    if (!ALLOWED.test(type) && type !== 'application/octet-stream')
+      return setError(t.badType)
 
     const ctrl = new AbortController()
     abortRef.current = ctrl
@@ -59,8 +60,20 @@ export function FileField({
         content_type: type,
         size: file.size
       })
-      await putToR2(slot.upload_url, file, type, (p) => setUpload((u) => u && { ...u, progress: p }), ctrl.signal)
-      onChange({ id: slot.media_id, filename: slot.filename, content_type: type, size: file.size, url: slot.public_url })
+      await putToR2(
+        slot.upload_url,
+        file,
+        type,
+        p => setUpload(u => u && { ...u, progress: p }),
+        ctrl.signal
+      )
+      onChange({
+        id: slot.media_id,
+        filename: slot.filename,
+        content_type: type,
+        size: file.size,
+        url: slot.public_url
+      })
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(t.uploadFail)
     } finally {
@@ -72,7 +85,10 @@ export function FileField({
   }
 
   const Icon = kind === 'bt' ? MarkTrack : MarkScreen
-  const accept = kind === 'bt' ? 'audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac' : 'video/*,image/*'
+  const accept =
+    kind === 'bt'
+      ? 'audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac'
+      : 'video/*,image/*'
   const pct = upload ? Math.round(upload.progress * 100) : 0
 
   return (
@@ -83,13 +99,15 @@ export function FileField({
         type="file"
         accept={accept}
         className="sr-only"
-        onChange={(e) => e.target.files?.[0] && start(e.target.files[0])}
+        onChange={e => e.target.files?.[0] && start(e.target.files[0])}
         disabled={!!upload}
       />
       <div className="flex items-center gap-3 rounded-[14px] bg-likq-lavender-pale px-3 py-2.5">
         <span
           className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${
-            value || upload ? 'bg-likq-ink text-white' : 'bg-white text-likq-ink'
+            value || upload
+              ? 'bg-likq-ink text-white'
+              : 'bg-white text-likq-ink'
           }`}
         >
           <Icon className="h-[18px] w-[18px]" />
@@ -97,14 +115,18 @@ export function FileField({
         <div className="min-w-0 flex-1">
           {upload ? (
             <>
-              <p className="truncate text-sm font-bold text-likq-ink">{upload.name}</p>
+              <p className="truncate text-sm font-bold text-likq-ink">
+                {upload.name}
+              </p>
               <p className="text-xs tabular-nums" aria-live="polite">
                 {t.uploading(pct)} · {formatBytes(upload.size)}
               </p>
             </>
           ) : value ? (
             <>
-              <p className="truncate text-sm font-bold text-likq-ink">{value.filename}</p>
+              <p className="truncate text-sm font-bold text-likq-ink">
+                {value.filename}
+              </p>
               <p className="text-xs">
                 {formatBytes(value.size)} · {t.uploaded}
               </p>
@@ -132,7 +154,10 @@ export function FileField({
         )}
       </div>
       {upload && (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-likq-ink/10" aria-hidden>
+        <div
+          className="mt-2 h-1.5 overflow-hidden rounded-full bg-likq-ink/10"
+          aria-hidden
+        >
           <div
             className="h-full rounded-full bg-gradient-to-r from-likq-ink via-likq-beam3 to-likq-beam4 transition-[width] duration-300 ease-out"
             style={{ width: `${pct}%` }}
@@ -143,7 +168,7 @@ export function FileField({
         <button
           type="button"
           onClick={() => onChange(null)}
-          className={`mt-1.5 min-h-9 rounded-full px-1 text-sm text-likq-navy underline-offset-4 hover:underline ${focusRing}`}
+          className={`mt-1 min-h-11 rounded-full px-1 text-sm text-likq-navy underline-offset-4 hover:underline ${focusRing}`}
         >
           {t.removeFile}
         </button>

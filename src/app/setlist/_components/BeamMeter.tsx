@@ -45,8 +45,11 @@ export function BeamMeter({
               aria-hidden
               onClick={() => onPick?.(s.key)}
               title={`${s.label} ${formatDuration(s.sec)}`}
-              className="h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
-              style={{ width: `${(s.sec / scale) * 100}%`, background: RAMP[i % RAMP.length] }}
+              className="relative h-full before:absolute before:inset-x-0 before:-inset-y-4 before:content-[''] first:rounded-l-full last:rounded-r-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
+              style={{
+                width: `${(s.sec / scale) * 100}%`,
+                background: RAMP[i % RAMP.length]
+              }}
             />
           ) : null
         )}
@@ -56,7 +59,8 @@ export function BeamMeter({
             className="pointer-events-none absolute inset-y-0 right-0 rounded-r-full"
             style={{
               left: `${(slotSec / scale) * 100}%`,
-              background: 'repeating-linear-gradient(135deg, #F87171 0 4px, rgba(248,113,113,0.35) 4px 8px)'
+              background:
+                'repeating-linear-gradient(135deg, #F87171 0 4px, rgba(248,113,113,0.35) 4px 8px)'
             }}
           />
         )}

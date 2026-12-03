@@ -395,7 +395,7 @@ export function BandEditor({
                 <button
                   type="button"
                   onClick={() => openAndScroll(incomplete[0].key)}
-                  className={`text-likq-navy underline underline-offset-4 ${focusRing}`}
+                  className={`inline-flex min-h-11 items-center text-likq-navy underline underline-offset-4 ${focusRing}`}
                 >
                   {t.missingSongs(incomplete.length)}
                 </button>

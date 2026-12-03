@@ -71,30 +71,47 @@ export type SaveBody = {
   }[]
 }
 
-export type SaveResult = { submitted_at: string | null; content_updated_at: string | null; status: Status }
+export type SaveResult = {
+  submitted_at: string | null
+  content_updated_at: string | null
+  status: Status
+}
 
 export type ProductionBand = Omit<BandDetail['band'], 'screen'> & {
   screen: Media | null
   songs: SongRow[]
 }
 
-const data = <T,>(p: Promise<{ data: { data: T } }>) => p.then((r) => r.data.data)
+const data = <T>(p: Promise<{ data: { data: T } }>) => p.then(r => r.data.data)
 
 export const setlistApi = {
   event: (token: string) =>
-    data<{ event: EventInfo; bands: BandSummary[] }>(apiClient.get(`/setlist/${token}`)),
+    data<{ event: EventInfo; bands: BandSummary[] }>(
+      apiClient.get(`/setlist/${token}`)
+    ),
   band: (token: string, bandId: string) =>
     data<BandDetail>(apiClient.get(`/setlist/${token}/bands/${bandId}`)),
   save: (token: string, bandId: string, body: SaveBody) =>
     data<SaveResult>(apiClient.put(`/setlist/${token}/bands/${bandId}`, body)),
   submit: (token: string, bandId: string) =>
-    data<SaveResult>(apiClient.post(`/setlist/${token}/bands/${bandId}/submit`)),
-  uploadSlot: (token: string, bandId: string, file: { filename: string; content_type: string; size: number }) =>
-    data<{ media_id: string; upload_url: string; public_url: string; filename: string }>(
-      apiClient.post(`/setlist/${token}/bands/${bandId}/uploads`, file)
+    data<SaveResult>(
+      apiClient.post(`/setlist/${token}/bands/${bandId}/submit`)
     ),
+  uploadSlot: (
+    token: string,
+    bandId: string,
+    file: { filename: string; content_type: string; size: number }
+  ) =>
+    data<{
+      media_id: string
+      upload_url: string
+      public_url: string
+      filename: string
+    }>(apiClient.post(`/setlist/${token}/bands/${bandId}/uploads`, file)),
   production: (token: string) =>
-    data<{ event: EventInfo; bands: ProductionBand[] }>(apiClient.get(`/setlist/production/${token}`))
+    data<{ event: EventInfo; bands: ProductionBand[] }>(
+      apiClient.get(`/setlist/production/${token}`)
+    )
 }
 
 export const isNotFound = (error: unknown) =>
@@ -112,8 +129,10 @@ export function putToR2(
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', url)
     xhr.setRequestHeader('Content-Type', contentType)
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total)
-    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`R2 ${xhr.status}`)))
+    xhr.upload.onprogress = e =>
+      e.lengthComputable && onProgress(e.loaded / e.total)
+    xhr.onload = () =>
+      xhr.status < 300 ? resolve() : reject(new Error(`R2 ${xhr.status}`))
     xhr.onerror = () => reject(new Error('network'))
     xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'))
     signal.addEventListener('abort', () => xhr.abort())

@@ -166,7 +166,7 @@ function BandSheet({
                   {b.contact_phone && (
                     <a
                       href={`tel:${b.contact_phone}`}
-                      className={`font-bold text-likq-navy underline-offset-4 hover:underline ${focusRing}`}
+                      className={`inline-flex min-h-11 items-center font-bold text-likq-navy underline-offset-4 hover:underline print:min-h-0 ${focusRing}`}
                     >
                       {b.contact_phone}
                     </a>
@@ -284,7 +284,7 @@ function FileLink({
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
       <a
         href={media.download_url ?? media.url}
-        className={`group inline-flex max-w-full items-center gap-1.5 rounded-full text-likq-navy ${focusRing}`}
+        className={`group inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full text-likq-navy print:min-h-0 ${focusRing}`}
         title={`${t.download} ${media.filename}`}
       >
         <MarkDownload className="h-4 w-4 shrink-0" />

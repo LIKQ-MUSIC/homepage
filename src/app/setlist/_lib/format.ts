@@ -16,7 +16,11 @@ export function parseDuration(text: string): number | null {
   let min: number
   let sec: number
   const parts = v.split(/[:.,]/)
-  if (parts.length === 2 && /^\d{1,2}$/.test(parts[0]) && /^\d{1,2}$/.test(parts[1])) {
+  if (
+    parts.length === 2 &&
+    /^\d{1,2}$/.test(parts[0]) &&
+    /^\d{1,2}$/.test(parts[1])
+  ) {
     min = Number(parts[0])
     // "3.4" means 3:40, the way people type it
     sec = parts[1].length === 1 ? Number(parts[1]) * 10 : Number(parts[1])

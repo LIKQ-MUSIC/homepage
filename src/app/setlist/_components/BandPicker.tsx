@@ -6,7 +6,13 @@ import React from 'react'
 import { isNotFound, setlistApi } from '../_lib/api'
 import { formatDate, formatDuration, stageTime } from '../_lib/format'
 import { useLang } from '../_lib/i18n'
-import { HeaderLane, LangSwitch, Notice, StatusBadge, focusRing } from './chrome'
+import {
+  HeaderLane,
+  LangSwitch,
+  Notice,
+  StatusBadge,
+  focusRing
+} from './chrome'
 import { MarkChevron } from './marks'
 
 /** The page the group-chat link opens: every band in running order, tap yours. */
@@ -28,7 +34,7 @@ export function BandPicker({ token }: { token: string }) {
   }
 
   const data = query.data
-  const done = data?.bands.filter((b) => b.status === 'complete').length ?? 0
+  const done = data?.bands.filter(b => b.status === 'complete').length ?? 0
 
   return (
     <div className="pb-16">
@@ -40,7 +46,11 @@ export function BandPicker({ token }: { token: string }) {
           <>
             <h1 className="display-mixed mt-3 text-4xl">{data.event.name}</h1>
             <p className="mt-2 text-sm text-white/90">
-              {[data.event.event_date && formatDate(data.event.event_date, lang), data.bands.length > 0 && t.doneCount(done, data.bands.length)]
+              {[
+                data.event.event_date &&
+                  formatDate(data.event.event_date, lang),
+                data.bands.length > 0 && t.doneCount(done, data.bands.length)
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </p>
@@ -56,8 +66,11 @@ export function BandPicker({ token }: { token: string }) {
 
         {!data ? (
           <div className="mt-5 space-y-2.5" aria-busy>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-[4.5rem] animate-pulse rounded-[1.5rem] bg-white shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)] motion-reduce:animate-none" />
+            {[0, 1, 2, 3, 4].map(i => (
+              <div
+                key={i}
+                className="h-[4.5rem] animate-pulse rounded-[1.5rem] bg-white shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)] motion-reduce:animate-none"
+              />
             ))}
           </div>
         ) : data.bands.length === 0 ? (
@@ -66,7 +79,7 @@ export function BandPicker({ token }: { token: string }) {
           </p>
         ) : (
           <ul className="mt-5 space-y-2.5">
-            {data.bands.map((b) => (
+            {data.bands.map(b => (
               <li key={b.id}>
                 <Link
                   href={`/setlist/${token}/${b.id}`}
@@ -76,7 +89,9 @@ export function BandPicker({ token }: { token: string }) {
                     {stageTime(b.stage_time) ?? ''}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words font-bold text-likq-ink">{b.name}</span>
+                    <span className="block break-words font-bold text-likq-ink">
+                      {b.name}
+                    </span>
                     <span className="block text-sm tabular-nums">
                       {b.song_count > 0
                         ? `${t.songsCount(b.song_count)} · ${formatDuration(b.total_sec)}`
@@ -92,7 +107,9 @@ export function BandPicker({ token }: { token: string }) {
             ))}
           </ul>
         )}
-        {data && data.bands.length > 0 && <p className="mt-6 text-center text-sm">{t.missingBand}</p>}
+        {data && data.bands.length > 0 && (
+          <p className="mt-6 text-center text-sm">{t.missingBand}</p>
+        )}
       </main>
     </div>
   )

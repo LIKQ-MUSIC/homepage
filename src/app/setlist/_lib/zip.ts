@@ -78,12 +78,12 @@ export async function saveFiles(
     }
     return
   }
-  const picker = (
+  // Call it on window: detached, Chrome rejects it at once as AbortError and no dialog opens.
+  const handle = await (
     window as unknown as {
       showSaveFilePicker: (o: object) => Promise<FileSystemFileHandle>
     }
-  ).showSaveFilePicker
-  const handle = await picker({
+  ).showSaveFilePicker({
     suggestedName: zipName,
     types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }]
   })

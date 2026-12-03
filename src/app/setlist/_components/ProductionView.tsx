@@ -58,7 +58,7 @@ export function ProductionView({ token }: { token: string }) {
         </div>
         {data ? (
           <>
-            <h1 className="display-mixed mt-3 text-4xl print:text-3xl">
+            <h1 className="font-nunito font-light leading-[1.14] tracking-[-0.01em] mt-3 text-4xl print:text-3xl">
               {data.event.name}
             </h1>
             <p className="mt-2 text-sm text-white/90 print:text-likq-obsidian">

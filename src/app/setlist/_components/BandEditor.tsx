@@ -303,7 +303,9 @@ export function BandEditor({
           </Link>
           <LangSwitch />
         </div>
-        <h1 className="display-mixed mt-4 text-4xl">{band.name}</h1>
+        <h1 className="font-nunito font-light leading-[1.14] tracking-[-0.01em] mt-4 text-4xl">
+          {band.name}
+        </h1>
         <p className="mt-1 text-sm text-white/90">
           {[
             stageTime(band.stage_time) &&

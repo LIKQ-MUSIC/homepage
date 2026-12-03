@@ -6,7 +6,8 @@ import {
   isNotFound,
   setlistApi,
   type Media,
-  type ProductionBand
+  type ProductionBand,
+  type SongRow
 } from '../_lib/api'
 import {
   formatBytes,
@@ -233,6 +234,18 @@ function BandSheet({
                       <td className="max-w-[12rem] py-2.5 pr-3">
                         {s.is_live ? (
                           <span className="font-bold">{t.metaLive}</span>
+                        ) : s.is_combined ? (
+                          <>
+                            <span className="block text-xs font-bold">
+                              {t.combinedFile}
+                            </span>
+                            <FileLink
+                              media={s.combined}
+                              t={t}
+                              empty={t.metaNoCombined}
+                              since={since}
+                            />
+                          </>
                         ) : (
                           <FileLink
                             media={s.bt}
@@ -242,14 +255,13 @@ function BandSheet({
                           />
                         )}
                       </td>
-                      <td className="max-w-[12rem] py-2.5 pr-3">
-                        {s.screen ? (
-                          <FileLink media={s.screen} t={t} since={since} />
-                        ) : b.screen ? (
-                          t.metaScreenBand
-                        ) : (
-                          t.noScreen
-                        )}
+                      <td className="max-w-[16rem] py-2.5 pr-3">
+                        <ScreenCell
+                          song={s}
+                          bandScreen={b.screen}
+                          t={t}
+                          since={since}
+                        />
                       </td>
                       <td className="whitespace-pre-line py-2.5 leading-relaxed">
                         {s.note}
@@ -264,6 +276,39 @@ function BandSheet({
       )}
     </section>
   )
+}
+
+function ScreenCell({
+  song: s,
+  bandScreen,
+  t,
+  since
+}: {
+  song: SongRow
+  bandScreen: Media | null
+  t: Dict
+  since: string | null
+}) {
+  if (s.is_combined) return <>{t.inCombined}</>
+  if (s.screen_mode === 'none') return <>{t.metaScreenNone}</>
+  if (s.screen_mode === 'sections') {
+    return (
+      <ol className="space-y-1.5">
+        {s.screen_sections.map((x, i) => (
+          <li key={i}>
+            <span className="block break-words text-xs font-bold">
+              {x.cue || t.sectionCue(i + 1)}
+            </span>
+            <FileLink media={x.media} t={t} empty={t.noScreen} since={since} />
+          </li>
+        ))}
+      </ol>
+    )
+  }
+  // own with no file, and band, both play the band's main file.
+  if (s.screen_mode === 'own' && s.screen)
+    return <FileLink media={s.screen} t={t} since={since} />
+  return <>{bandScreen ? t.metaScreenBand : t.noScreen}</>
 }
 
 function FileLink({

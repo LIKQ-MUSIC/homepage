@@ -28,7 +28,7 @@ export function FileField({
 }: {
   token: string
   bandId: string
-  kind: 'bt' | 'screen'
+  kind: 'bt' | 'screen' | 'combined'
   value: Media | null
   onChange: (m: Media | null) => void
   onBusy: (busy: boolean) => void
@@ -88,7 +88,9 @@ export function FileField({
   const accept =
     kind === 'bt'
       ? 'audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac'
-      : 'video/*,image/*'
+      : kind === 'combined'
+        ? 'video/*'
+        : 'video/*,image/*'
   const pct = upload ? Math.round(upload.progress * 100) : 0
 
   return (

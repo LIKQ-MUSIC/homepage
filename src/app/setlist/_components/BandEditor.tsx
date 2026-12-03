@@ -20,7 +20,7 @@ import {
 import { useLang, type Dict } from '../_lib/i18n'
 import { BeamMeter } from './BeamMeter'
 import { FileField } from './FileField'
-import { SongCard, songReady, type SongDraft } from './SongCard'
+import { SongCard, newKey, songReady, type SongDraft } from './SongCard'
 import {
   HeaderLane,
   LangSwitch,
@@ -41,9 +41,6 @@ type Draft = {
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
-let seq = 0
-const newKey = () => `s${Date.now().toString(36)}${(seq++).toString(36)}`
-
 function toDraft(d: BandDetail): Draft {
   return {
     contact_name: d.band.contact_name,
@@ -54,9 +51,17 @@ function toDraft(d: BandDetail): Draft {
       key: s.id,
       title: s.title,
       durationText: s.duration_sec ? formatDuration(s.duration_sec) : '',
-      is_live: s.is_live,
+      // A gateway older than the modes leaves these out: read them as BT and own screen.
+      sound: s.is_live ? 'live' : s.is_combined ? 'combined' : 'bt',
       bt: s.bt,
+      combined: s.combined ?? null,
+      screenMode: s.screen_mode ?? 'own',
       screen: s.screen,
+      sections: (s.screen_sections ?? []).map(x => ({
+        key: newKey(),
+        cue: x.cue,
+        media: x.media
+      })),
       note: s.note
     }))
   }
@@ -71,9 +76,17 @@ function toBody(d: Draft): SaveBody {
     songs: d.songs.map(s => ({
       title: s.title,
       duration_sec: parseDuration(s.durationText),
-      is_live: s.is_live,
-      bt_media_id: s.is_live ? null : (s.bt?.id ?? null),
-      screen_media_id: s.screen?.id ?? null,
+      is_live: s.sound === 'live',
+      is_combined: s.sound === 'combined',
+      bt_media_id: s.sound === 'bt' ? (s.bt?.id ?? null) : null,
+      combined_media_id:
+        s.sound === 'combined' ? (s.combined?.id ?? null) : null,
+      screen_mode: s.screenMode,
+      screen_media_id: s.screenMode === 'own' ? (s.screen?.id ?? null) : null,
+      screen_sections:
+        s.screenMode === 'sections'
+          ? s.sections.map(x => ({ cue: x.cue, media_id: x.media?.id ?? null }))
+          : [],
       note: s.note
     }))
   }
@@ -242,9 +255,12 @@ export function BandEditor({
           key,
           title: '',
           durationText: '',
-          is_live: false,
+          sound: 'bt',
           bt: null,
+          combined: null,
+          screenMode: 'own',
           screen: null,
+          sections: [],
           note: ''
         }
       ]

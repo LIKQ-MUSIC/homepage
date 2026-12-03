@@ -143,6 +143,9 @@ const th = {
   lastEdit: (t: string) => `แก้ล่าสุด ${t}`,
   totalLength: (total: string) => `ความยาวรวม ${total}`,
   soundcheck: (t: string) => `ซาวด์เช็ค ${t}`,
+  daySchedule: 'ตารางวันงาน',
+  kindCheck: 'ซาวด์เช็ค',
+  kindShow: 'ขึ้นเล่น',
   zipAll: (n: number, size: string) => `โหลดทุกไฟล์ · ${n} ไฟล์ · ${size}`,
   zipBand: (n: number, size: string) => `โหลดไฟล์ทั้งวง · ${n} ไฟล์ · ${size}`,
   zipProgress: (done: number, n: number, size?: string) =>
@@ -296,6 +299,9 @@ const en: Dict = {
   lastEdit: t => `Last edit ${t}`,
   totalLength: total => `Total ${total}`,
   soundcheck: t => `Sound check ${t}`,
+  daySchedule: 'Day schedule',
+  kindCheck: 'Sound check',
+  kindShow: 'On stage',
   zipAll: (n, size) => `Download all · ${n} files · ${size}`,
   zipBand: (n, size) => `Download band files · ${n} files · ${size}`,
   zipProgress: (done, n, size) =>

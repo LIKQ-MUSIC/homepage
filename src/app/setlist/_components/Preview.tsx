@@ -30,8 +30,12 @@ export function PreviewDialog({
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
+    const player = dialog?.querySelector<HTMLMediaElement>('video, audio')
     // Otherwise the close button has focus, and Space closes instead of pausing.
-    dialog?.querySelector<HTMLElement>('video, audio')?.focus()
+    player?.focus()
+    // Not `autoPlay`: it waits until the clip could play to the end without a
+    // stop, which a slow connection never reaches. A refusal leaves the controls.
+    player?.play().catch(() => {})
     document.documentElement.style.overflow = 'hidden'
     return () => {
       document.documentElement.style.overflow = ''
@@ -75,7 +79,6 @@ export function PreviewDialog({
           <video
             src={media.url}
             controls
-            autoPlay
             playsInline
             onError={fail}
             // A picture format this browser lacks (HEVC) raises no error: the sound plays over black.
@@ -91,7 +94,6 @@ export function PreviewDialog({
           <audio
             src={media.url}
             controls
-            autoPlay
             onError={fail}
             aria-label={media.filename}
             className={`block w-full rounded-full px-5 md:px-6 ${focusRing}`}

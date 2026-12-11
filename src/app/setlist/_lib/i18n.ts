@@ -136,6 +136,11 @@ const th = {
   colScreen: 'ขึ้นจอ',
   colNote: 'โน้ต',
   download: 'โหลด',
+  preview: 'พรีวิว',
+  close: 'ปิด',
+  cantPreview: 'เปิดพรีวิวไฟล์นี้ไม่ได้ โหลดไปเปิดในเครื่องแทน',
+  soundOnly:
+    'เบราว์เซอร์นี้เล่นไฟล์นี้ได้แค่เสียง ถ้าอยากดูภาพ ให้โหลดไปเปิดในเครื่อง',
   newFile: 'ไฟล์ใหม่',
   contact: 'ผู้ติดต่อ',
   mcLabel: 'MC แนะนำวง',
@@ -148,6 +153,8 @@ const th = {
   kindShow: 'ขึ้นเล่น',
   zipAll: (n: number, size: string) => `โหลดทุกไฟล์ · ${n} ไฟล์ · ${size}`,
   zipBand: (n: number, size: string) => `โหลดไฟล์ทั้งวง · ${n} ไฟล์ · ${size}`,
+  zipSound: (n: number, size: string) => `โหลดเฉพาะเสียง · ${n} ไฟล์ · ${size}`,
+  zipScreen: (n: number, size: string) => `โหลดเฉพาะภาพ · ${n} ไฟล์ · ${size}`,
   zipProgress: (done: number, n: number, size?: string) =>
     `กำลังโหลด ${done}/${n}${size ? ` · ${size}` : ''}`,
   zipDone: 'โหลดเสร็จแล้ว',
@@ -292,6 +299,12 @@ const en: Dict = {
   colScreen: 'Screen',
   colNote: 'Note',
   download: 'Download',
+  preview: 'Preview',
+  close: 'Close',
+  cantPreview:
+    'This file cannot be previewed here. Download it and open it on your device.',
+  soundOnly:
+    'This browser plays only the sound of this file. Download it to see the picture.',
   newFile: 'New file',
   contact: 'Contact',
   mcLabel: 'MC intro',
@@ -304,6 +317,8 @@ const en: Dict = {
   kindShow: 'On stage',
   zipAll: (n, size) => `Download all · ${n} files · ${size}`,
   zipBand: (n, size) => `Download band files · ${n} files · ${size}`,
+  zipSound: (n, size) => `Sound only · ${n} files · ${size}`,
+  zipScreen: (n, size) => `Screen only · ${n} files · ${size}`,
   zipProgress: (done, n, size) =>
     `Downloading ${done}/${n}${size ? ` · ${size}` : ''}`,
   zipDone: 'Downloaded',

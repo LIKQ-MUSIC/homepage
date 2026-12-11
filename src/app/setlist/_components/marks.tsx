@@ -102,6 +102,18 @@ export const MarkDownload = ({ className }: P) => (
   </svg>
 )
 
+export const MarkPlay = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M7.5 5v14l11-7z" />
+  </svg>
+)
+
+export const MarkClose = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </svg>
+)
+
 export const MarkPrint = ({ className }: P) => (
   <svg {...base} className={className}>
     <path d="M7 9V3.5h10V9M7 17H4.5v-8h15v8H17" />

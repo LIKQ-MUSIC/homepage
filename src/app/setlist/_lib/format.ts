@@ -1,3 +1,4 @@
+import type { Media } from './api'
 import type { Lang } from './i18n'
 
 /** 225 -> "3:45" */
@@ -77,11 +78,21 @@ const TYPES: Record<string, string> = {
   heic: 'image/heic'
 }
 
+const typeByName = (name: string): string | undefined =>
+  TYPES[name.split('.').pop()?.toLowerCase() ?? '']
+
 /** Some phones hand over an empty `file.type`; the extension is the fallback. */
-export function contentTypeOf(file: File) {
-  if (file.type) return file.type
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-  return TYPES[ext] ?? 'application/octet-stream'
+export const contentTypeOf = (file: File) =>
+  file.type || typeByName(file.name) || 'application/octet-stream'
+
+/** How the page can show a file; null when it can only be downloaded. */
+export function previewKind(m: Pick<Media, 'filename' | 'content_type'>) {
+  const type = typeByName(m.filename) ?? m.content_type
+  return (/^(audio|video|image)\//.exec(type)?.[1] ?? null) as
+    | 'audio'
+    | 'video'
+    | 'image'
+    | null
 }
 
 /** "2026-12-20" -> "20 ธ.ค. 2569" / "20 Dec 2026", read as a calendar day (no zone shift). */

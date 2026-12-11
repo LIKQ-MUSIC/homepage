@@ -2,7 +2,13 @@ import { downloadZip } from 'client-zip'
 import type { Media, ProductionBand } from './api'
 import { stageTime } from './format'
 
-export type ZipEntry = { path: string; media: Media }
+type Kind = 'sound' | 'screen'
+/** No `kind`: one file carries both sound and picture. */
+export type ZipEntry = { path: string; media: Media; kind?: Kind }
+
+/** The files one crew needs. A combined file belongs to both. */
+export const onlyKind = (entries: ZipEntry[], kind: Kind) =>
+  entries.filter(e => !e.kind || e.kind === kind)
 
 export const clean = (s: string) =>
   s
@@ -27,24 +33,29 @@ export const bandFolder = (b: ProductionBand, i: number) =>
  */
 export function bandEntries(b: ProductionBand, folder: string): ZipEntry[] {
   const out: ZipEntry[] = []
-  const add = (name: string, m: Media | null | undefined) => {
+  const add = (name: string, m: Media | null | undefined, kind?: Kind) => {
     if (m)
-      out.push({ path: `${folder}/${clean(name)}${ext(m.filename)}`, media: m })
+      out.push({
+        path: `${folder}/${clean(name)}${ext(m.filename)}`,
+        media: m,
+        kind
+      })
   }
-  add('00 Band main screen', b.screen)
+  add('00 Band main screen', b.screen, 'screen')
   for (const s of b.songs) {
     const head = `${pad(s.position)} ${clean(s.title) || (s.is_talk ? 'Talk' : 'Song')}`
     if (s.is_combined) {
       add(`${head} - Combined`, s.combined)
       continue
     }
-    if (!s.is_live && !s.is_talk) add(`${head} - BT`, s.bt)
-    if (s.screen_mode === 'own') add(`${head} - Screen`, s.screen)
+    if (!s.is_live && !s.is_talk) add(`${head} - BT`, s.bt, 'sound')
+    if (s.screen_mode === 'own') add(`${head} - Screen`, s.screen, 'screen')
     if (s.screen_mode === 'sections')
       s.screen_sections.forEach((x, i) =>
         add(
           `${head} - Part ${i + 1}${x.cue ? ` (${clean(x.cue).slice(0, 40)})` : ''}`,
-          x.media
+          x.media,
+          'screen'
         )
       )
   }

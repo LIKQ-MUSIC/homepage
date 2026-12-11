@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
   isNotFound,
   setlistApi,
@@ -14,6 +14,7 @@ import {
   formatDate,
   formatDuration,
   formatStamp,
+  previewKind,
   stageTime
 } from '../_lib/format'
 import { useLang, type Dict, type Lang } from '../_lib/i18n'
@@ -21,6 +22,7 @@ import {
   bandEntries,
   bandFolder,
   clean,
+  onlyKind,
   saveFiles,
   zipSupported,
   type ZipEntry
@@ -32,11 +34,21 @@ import {
   StatusBadge,
   focusRing
 } from './chrome'
-import { MarkAlert, MarkDownload, MarkPrint, MarkScreen } from './marks'
+import {
+  MarkAlert,
+  MarkDownload,
+  MarkPlay,
+  MarkPrint,
+  MarkScreen,
+  MarkTrack
+} from './marks'
+import { OpenPreview, PreviewDialog, type PreviewItem } from './Preview'
 
 /** The crew's run sheet: every band in running order, what plays, what shows, what changed. */
 export function ProductionView({ token }: { token: string }) {
   const { lang, t } = useLang()
+  // Held here, not in a row: each save by a band replaces its song rows.
+  const [preview, setPreview] = useState<PreviewItem | null>(null)
   const query = useQuery({
     queryKey: ['setlist-production', token],
     queryFn: () => setlistApi.production(token),
@@ -108,10 +120,25 @@ export function ProductionView({ token }: { token: string }) {
 
       <main className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-6 md:px-8 print:max-w-none print:space-y-3 print:px-0 print:pt-3">
         <DaySchedule bands={bands} t={t} />
-        {bands.map((b, i) => (
-          <BandSheet key={b.id} band={b} index={i} t={t} lang={lang} />
-        ))}
+        <OpenPreview value={setPreview}>
+          {bands.map((b, i) => (
+            <BandSheet key={b.id} band={b} index={i} t={t} lang={lang} />
+          ))}
+        </OpenPreview>
       </main>
+      {preview && (
+        <PreviewDialog
+          item={{
+            ...preview,
+            // The refetched copy: its signed download link is still valid after an hour.
+            media:
+              allFiles.find(e => e.media.id === preview.media.id)?.media ??
+              preview.media
+          }}
+          t={t}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   )
 }
@@ -194,6 +221,7 @@ function BandSheet({
   lang: Lang
 }) {
   const folder = bandFolder(b, index)
+  const files = bandEntries(b, folder)
   const total = b.songs.reduce((s, x) => s + (x.duration_sec ?? 0), 0)
   const over = b.set_minutes ? total - b.set_minutes * 60 : 0
   const stamp =
@@ -211,49 +239,63 @@ function BandSheet({
           : 'shadow-[inset_0_0_0_1px_rgba(16,6,159,0.12)]'
       }`}
     >
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-nunito text-2xl font-bold tabular-nums text-likq-ink">
           {stageTime(b.stage_time) ?? ''}
         </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold text-likq-ink">{b.name}</h2>
-          <p className="text-sm tabular-nums">
-            {b.soundcheck && (
-              <span className="mr-2 inline-block rounded-full bg-likq-lavender-pale px-2 py-0.5 text-xs font-bold text-likq-ink">
-                {t.soundcheck(b.soundcheck)}
-              </span>
-            )}
-            {[
-              b.songs.length > 0 && t.totalLength(formatDuration(total)),
-              b.set_minutes && t.minutes(b.set_minutes),
-              stamp &&
-                (b.status === 'complete'
-                  ? t.sentAt(formatStamp(stamp, lang))
-                  : t.lastEdit(formatStamp(stamp, lang)))
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            {over > 0 && (
-              <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800">
-                {t.over(formatDuration(over))}
-              </span>
-            )}
-          </p>
-          <div className="mt-2 print:hidden">
-            <ZipButton
-              name={`${folder}.zip`}
-              entries={bandEntries(b, folder)}
-              label={t.zipBand}
-              t={t}
-            />
-          </div>
-        </div>
+        <h2 className="min-w-0 flex-1 text-xl font-bold text-likq-ink">
+          {b.name}
+        </h2>
         <StatusBadge status={b.status} t={t} />
+        <p className="basis-full text-sm tabular-nums">
+          {b.soundcheck && (
+            <span className="mr-2 inline-block rounded-full bg-likq-lavender-pale px-2 py-0.5 text-xs font-bold text-likq-ink">
+              {t.soundcheck(b.soundcheck)}
+            </span>
+          )}
+          {[
+            b.songs.length > 0 && t.totalLength(formatDuration(total)),
+            b.set_minutes && t.minutes(b.set_minutes),
+            stamp &&
+              (b.status === 'complete'
+                ? t.sentAt(formatStamp(stamp, lang))
+                : t.lastEdit(formatStamp(stamp, lang)))
+          ]
+            .filter(Boolean)
+            .join(' · ')}{' '}
+          {over > 0 && (
+            <span className="inline-block whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800">
+              {t.over(formatDuration(over))}
+            </span>
+          )}
+        </p>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2 empty:hidden print:hidden">
+        <ZipButton
+          name={`${folder}.zip`}
+          entries={files}
+          label={t.zipBand}
+          t={t}
+        />
+        <ZipButton
+          name={`${folder} - Sound.zip`}
+          entries={onlyKind(files, 'sound')}
+          label={t.zipSound}
+          Mark={MarkTrack}
+          t={t}
+        />
+        <ZipButton
+          name={`${folder} - Screen.zip`}
+          entries={onlyKind(files, 'screen')}
+          label={t.zipScreen}
+          Mark={MarkScreen}
+          t={t}
+        />
       </div>
 
       {/* Shown even before the band starts: the organiser may have pre-filled it. */}
       {b.production_note && (
-        <div className="mt-4 rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/12">
+        <div className="mt-4 rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/[0.12]">
           <p className="text-sm font-bold text-likq-ink">{t.colNote}</p>
           <p className="mt-1 whitespace-pre-line leading-relaxed">
             {b.production_note}
@@ -265,7 +307,7 @@ function BandSheet({
         <p className="mt-4 text-sm">{t.nothingYet}</p>
       ) : (
         <>
-          <div className="mt-4 grid gap-3 md:grid-cols-[1fr_minmax(0,18rem)]">
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-[1fr_minmax(0,18rem)]">
             <div className="rounded-[1.25rem] bg-likq-lavender-pale px-4 py-3">
               <p className="text-sm font-bold text-likq-ink">{t.mcLabel}</p>
               <p className="mt-1 whitespace-pre-line leading-relaxed">
@@ -285,7 +327,7 @@ function BandSheet({
                 </p>
               )}
             </div>
-            <div className="rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/12">
+            <div className="rounded-[1.25rem] px-4 py-3 ring-1 ring-inset ring-likq-ink/[0.12]">
               <p className="flex items-center gap-1.5 text-sm font-bold text-likq-ink">
                 <MarkScreen className="h-4 w-4" />
                 {t.bandScreen}
@@ -293,6 +335,7 @@ function BandSheet({
               <div className="mt-1">
                 <FileLink
                   media={b.screen}
+                  title={`${b.name} · ${t.bandScreen}`}
                   t={t}
                   empty={t.noScreen}
                   since={since}
@@ -302,94 +345,65 @@ function BandSheet({
           </div>
 
           {b.songs.length > 0 && (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[40rem] text-left text-sm">
-                <thead>
-                  <tr className="whitespace-nowrap text-likq-ink">
-                    <th scope="col" className="w-8 py-2 pr-2 font-bold">
-                      #
-                    </th>
-                    <th scope="col" className="py-2 pr-3 font-bold">
-                      {t.colSong}
-                    </th>
-                    <th scope="col" className="w-16 py-2 pr-3 font-bold">
-                      {t.colLength}
-                    </th>
-                    <th scope="col" className="py-2 pr-3 font-bold">
-                      {t.colBt}
-                    </th>
-                    <th scope="col" className="py-2 pr-3 font-bold">
-                      {t.colScreen}
-                    </th>
-                    <th scope="col" className="py-2 font-bold">
-                      {t.colNote}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {b.songs.map(s => (
-                    <tr
-                      key={s.id}
-                      className="border-t border-likq-ink/10 align-top"
-                    >
-                      <td className="py-2.5 pr-2 font-nunito font-bold tabular-nums text-likq-ink">
-                        {s.position}
-                      </td>
-                      <td className="py-2.5 pr-3 font-bold text-likq-ink">
-                        {s.is_talk && (
-                          <span className="mr-1.5 inline-block rounded-full bg-likq-lavender-pale px-2 py-0.5 text-xs">
-                            {t.talk}
-                          </span>
-                        )}
-                        {/* A talk left unnamed reads as just the chip. */}
-                        {s.is_talk && s.title.trim().toLowerCase() === 'talk'
-                          ? null
-                          : s.title}
-                      </td>
-                      <td className="py-2.5 pr-3 tabular-nums">
-                        {s.duration_sec ? formatDuration(s.duration_sec) : ''}
-                      </td>
-                      <td className="max-w-[12rem] py-2.5 pr-3">
-                        {s.is_talk ? (
-                          <span className="font-bold">{t.metaTalk}</span>
-                        ) : s.is_live ? (
-                          <span className="font-bold">{t.metaLive}</span>
-                        ) : s.is_combined ? (
-                          <>
-                            <span className="block text-xs font-bold">
-                              {t.combinedFile}
-                            </span>
-                            <FileLink
-                              media={s.combined}
-                              t={t}
-                              empty={t.metaNoCombined}
-                              since={since}
-                            />
-                          </>
-                        ) : (
-                          <FileLink
-                            media={s.bt}
-                            t={t}
-                            empty={t.metaNoBt}
-                            since={since}
-                          />
-                        )}
-                      </td>
-                      <td className="max-w-[16rem] py-2.5 pr-3">
-                        <ScreenCell
-                          song={s}
-                          bandScreen={b.screen}
-                          t={t}
-                          since={since}
-                        />
-                      </td>
-                      <td className="whitespace-pre-line py-2.5 leading-relaxed">
-                        {s.note}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-5 text-sm leading-5">
+              {/* Each line carries its own label for a phone and a screen reader. */}
+              <div
+                aria-hidden
+                className={`hidden gap-x-6 pb-2 font-bold text-likq-ink lg:grid print:grid ${songCols}`}
+              >
+                <span>#</span>
+                <span>{t.colSong}</span>
+                <span className="text-right">{t.colLength}</span>
+                <span>{t.colBt}</span>
+                <span>{t.colScreen}</span>
+              </div>
+              <ol>
+                {b.songs.map(s => (
+                  <li
+                    key={s.id}
+                    className={`grid break-inside-avoid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 border-t border-likq-ink/10 pt-3 lg:gap-x-6 lg:pb-3 print:gap-x-6 print:py-2 ${songCols}`}
+                  >
+                    <span className="font-nunito font-bold tabular-nums text-likq-ink">
+                      {s.position}
+                    </span>
+                    <span className="break-words font-bold text-likq-ink">
+                      {/* A talk left unnamed reads as just the chip. */}
+                      {s.is_talk && s.title.trim().toLowerCase() === 'talk'
+                        ? null
+                        : `${s.title} `}
+                      {s.is_talk && (
+                        <span className="inline-block rounded-full bg-likq-lavender-pale px-2 text-xs leading-5">
+                          {t.talk}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-right tabular-nums">
+                      {s.duration_sec ? formatDuration(s.duration_sec) : ''}
+                    </span>
+                    <SongField label={t.colBt}>
+                      <SoundCell song={s} t={t} since={since} />
+                    </SongField>
+                    <SongField label={t.colScreen}>
+                      <ScreenCell
+                        song={s}
+                        bandScreen={b.screen}
+                        t={t}
+                        since={since}
+                      />
+                    </SongField>
+                    {s.note && (
+                      <div className="col-[2/-1] flex gap-3 py-2.5 lg:pb-0 lg:pt-2 print:pb-0 print:pt-1">
+                        <span className="w-12 shrink-0 text-likq-obsidian/80 lg:w-auto print:w-auto">
+                          {t.colNote}
+                        </span>
+                        <p className="min-w-0 max-w-[75ch] whitespace-pre-line break-words">
+                          {s.note}
+                        </p>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
             </div>
           )}
         </>
@@ -398,28 +412,87 @@ function BandSheet({
   )
 }
 
+/** Song columns on a computer and on paper. Narrower screens stack the same cells. */
+const songCols =
+  'lg:grid-cols-[1.25rem_minmax(0,1.1fr)_4rem_minmax(0,1fr)_minmax(0,1.1fr)] print:grid-cols-[1.25rem_minmax(0,1.1fr)_4rem_minmax(0,1fr)_minmax(0,1.1fr)]'
+
+/** A column on a computer; on a phone, its own labelled line under the song. */
+function SongField({
+  label,
+  children
+}: {
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="col-[2/-1] flex gap-3 py-2.5 lg:col-auto lg:py-0 print:col-auto print:py-0">
+      <span className="w-12 shrink-0 text-likq-obsidian/80 lg:sr-only print:sr-only">
+        {label}
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
+/** "No file" in any column: quieter than a file or an instruction. */
+const Missing = ({ children }: { children: React.ReactNode }) => (
+  <span className="text-likq-obsidian/80">{children}</span>
+)
+
+const songName = (s: SongRow) => `${s.position}. ${s.title}`
+
+type CellProps = { song: SongRow; t: Dict; since: string | null }
+
+function SoundCell({ song: s, t, since }: CellProps) {
+  if (s.is_talk) return <Missing>{t.metaTalk}</Missing>
+  if (s.is_live) return <>{t.metaLive}</>
+  if (s.is_combined)
+    return (
+      <>
+        <FileLink
+          media={s.combined}
+          title={songName(s)}
+          t={t}
+          empty={t.metaNoCombined}
+          since={since}
+        />
+        {s.combined && <span className="block text-xs">{t.combinedFile}</span>}
+      </>
+    )
+  return (
+    <FileLink
+      media={s.bt}
+      title={songName(s)}
+      t={t}
+      empty={t.metaNoBt}
+      since={since}
+    />
+  )
+}
+
 function ScreenCell({
   song: s,
   bandScreen,
   t,
   since
-}: {
-  song: SongRow
-  bandScreen: Media | null
-  t: Dict
-  since: string | null
-}) {
+}: CellProps & { bandScreen: Media | null }) {
   if (s.is_combined) return <>{t.inCombined}</>
-  if (s.screen_mode === 'none') return <>{t.metaScreenNone}</>
+  if (s.screen_mode === 'none') return <Missing>{t.metaScreenNone}</Missing>
   if (s.screen_mode === 'sections') {
     return (
-      <ol className="space-y-1.5">
+      <ol className="space-y-2">
         {s.screen_sections.map((x, i) => (
           <li key={i}>
             <span className="block break-words text-xs font-bold">
               {x.cue || t.sectionCue(i + 1)}
             </span>
-            <FileLink media={x.media} t={t} empty={t.noScreen} since={since} />
+            <FileLink
+              media={x.media}
+              title={`${songName(s)} · ${x.cue || t.sectionCue(i + 1)}`}
+              t={t}
+              empty={t.noScreen}
+              since={since}
+            />
           </li>
         ))}
       </ol>
@@ -427,8 +500,8 @@ function ScreenCell({
   }
   // own with no file, and band, both play the band's main file.
   if (s.screen_mode === 'own' && s.screen)
-    return <FileLink media={s.screen} t={t} since={since} />
-  return <>{bandScreen ? t.metaScreenBand : t.noScreen}</>
+    return <FileLink media={s.screen} title={songName(s)} t={t} since={since} />
+  return bandScreen ? <>{t.metaScreenBand}</> : <Missing>{t.noScreen}</Missing>
 }
 
 /** One ZIP of the given files (Chrome/Edge on a computer), or each file in turn elsewhere. */
@@ -436,12 +509,15 @@ function ZipButton({
   name,
   entries,
   label,
+  Mark = MarkDownload,
   t,
   dark
 }: {
   name: string
   entries: ZipEntry[]
   label: (n: number, size: string) => string
+  /** Still tells the buttons apart once the label turns into progress. */
+  Mark?: typeof MarkDownload
   t: Dict
   dark?: boolean
 }) {
@@ -482,8 +558,8 @@ function ZipButton({
           : `inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-bold text-likq-navy ring-1 ring-inset ring-likq-ink/20 transition-colors duration-300 hover:bg-likq-lavender-pale disabled:cursor-progress disabled:opacity-80 ${focusRing}`
       }
     >
-      <MarkDownload className="h-4 w-4 shrink-0" />
-      <span className="tabular-nums">
+      <Mark className="h-4 w-4 shrink-0" />
+      <span className="text-left tabular-nums">
         {busy
           ? t.zipProgress(
               state.files,
@@ -512,41 +588,64 @@ function ZipHint({ files, t }: { files: number; t: Dict }) {
   )
 }
 
+/** The name opens a preview; the size beside it downloads. */
 function FileLink({
   media,
+  title,
   t,
   empty,
   since
 }: {
   media: Media | null
+  /** Heads the preview: what this file is for. */
+  title: string
   t: Dict
   empty?: string
   since?: string | null
 }) {
-  if (!media)
-    return <span className="text-likq-obsidian/80">{empty ?? ''}</span>
+  const openPreview = useContext(OpenPreview)
+  if (!media) return <Missing>{empty}</Missing>
+  const kind = previewKind(media)
+  const Mark = kind === 'image' ? MarkScreen : MarkPlay
   const isNew = !!since && !!media.uploaded_at && media.uploaded_at > since
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-      <a
-        href={media.download_url ?? media.url}
-        className={`group inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full text-likq-navy print:min-h-0 ${focusRing}`}
-        title={`${t.download} ${media.filename}`}
-      >
-        <MarkDownload className="h-4 w-4 shrink-0" />
-        <span className="truncate font-bold underline-offset-4 group-hover:underline">
-          {media.filename}
-        </span>
-        <span className="shrink-0 text-xs text-likq-obsidian print:hidden">
+    <>
+      {/* The 44px tap areas overhang the line, so the name stays level with its row. */}
+      <div className="-my-3 flex items-center gap-2 text-likq-navy print:my-0">
+        {kind ? (
+          <button
+            type="button"
+            onClick={() => openPreview({ media, title })}
+            aria-label={`${t.preview} ${media.filename}`}
+            title={`${t.preview} ${media.filename}`}
+            className={`group flex min-w-0 flex-1 items-center gap-1.5 rounded-full py-3 text-left print:py-0 ${focusRing}`}
+          >
+            <Mark className="h-4 w-4 shrink-0 print:hidden" />
+            <span className="truncate font-bold underline-offset-4 group-hover:underline">
+              {media.filename}
+            </span>
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 truncate py-3 font-bold print:py-0">
+            {media.filename}
+          </span>
+        )}
+        <a
+          href={media.download_url ?? media.url}
+          aria-label={`${t.download} ${media.filename} ${formatBytes(media.size)}`}
+          title={`${t.download} ${media.filename}`}
+          className={`-mr-2 flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2 text-xs tabular-nums transition-colors duration-300 hover:bg-likq-lavender-pale print:hidden ${focusRing}`}
+        >
           {formatBytes(media.size)}
-        </span>
-      </a>
+          <MarkDownload className="h-4 w-4" />
+        </a>
+      </div>
       {isNew && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800 ring-1 ring-inset ring-red-300">
+        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-800 ring-1 ring-inset ring-red-300">
           <MarkAlert className="h-3.5 w-3.5" />
           {t.newFile}
         </span>
       )}
-    </span>
+    </>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
+import Link from 'next/link'
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import {
   isNotFound,
@@ -94,6 +95,13 @@ export function ProductionView({ token }: { token: string }) {
                 .join(' · ')}
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3 print:hidden">
+              <Link
+                href={`/setlist/production/${token}/play`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-likq-ink transition-transform duration-300 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <MarkPlay className="h-4 w-4" />
+                {t.playerOpen}
+              </Link>
               <button
                 type="button"
                 onClick={() => window.print()}

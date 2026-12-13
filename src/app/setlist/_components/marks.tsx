@@ -127,3 +127,35 @@ export const MarkAlert = ({ className }: P) => (
     <path d="M12 7.5v5.5M12 16.5v.01" />
   </svg>
 )
+
+export const MarkPause = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M8.5 5v14M15.5 5v14" strokeWidth={2.5} />
+  </svg>
+)
+
+export const MarkPrev = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M6 5v14M18 5.5v13L8.5 12z" />
+  </svg>
+)
+
+export const MarkNext = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M18 5v14M6 5.5v13l9.5-6.5z" />
+  </svg>
+)
+
+/** Saved on this device: plays with no internet. */
+export const MarkSaved = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12.5 2.75 2.75L16 10" />
+  </svg>
+)
+
+export const MarkOffline = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M3.5 9a13 13 0 0 1 5-2.6M15.5 6.4a13 13 0 0 1 5 2.6M6.5 12.5a8 8 0 0 1 3-1.7M17.5 12.5a8 8 0 0 0-1.6-1.1M9.5 16a3.5 3.5 0 0 1 5 0M12 19.5h.01M4 4l16 16" />
+  </svg>
+)

@@ -138,7 +138,7 @@ export const isNotFound = (error: unknown) =>
 /** PUT straight to R2; XHR because fetch still has no upload progress. */
 export function putToR2(
   url: string,
-  file: File,
+  file: Blob,
   contentType: string,
   onProgress: (fraction: number) => void,
   signal: AbortSignal

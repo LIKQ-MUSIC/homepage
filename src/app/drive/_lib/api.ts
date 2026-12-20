@@ -83,6 +83,7 @@ export const driveApi = {
       preview_media_id: string | null
       taken_at: string | null
       fingerprint: string
+      band_id: string | null
     }
   ) => data<DriveFile>(apiClient.post(`/drive/${token}/files`, body)),
   update: (

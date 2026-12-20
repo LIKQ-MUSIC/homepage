@@ -39,6 +39,7 @@ export const isActive = (s: UploadStatus) =>
 export function useUploads(token: string, onAdded: (f: DriveFile) => void) {
   const [items, setItems] = useState<UploadItem[]>([])
   const files = useRef(new Map<string, File>())
+  const bandIds = useRef(new Map<string, string>())
   const aborts = useRef(new Map<string, AbortController>())
   const queue = useRef<string[]>([])
   const running = useRef(0)
@@ -122,7 +123,8 @@ export function useUploads(token: string, onAdded: (f: DriveFile) => void) {
             ? (slots.preview?.media_id ?? null)
             : null,
           taken_at: extra.takenAt,
-          fingerprint: fp
+          fingerprint: fp,
+          band_id: bandIds.current.get(key) ?? null
         })
         added.current(f)
         patch(key, { status: 'done', progress: 1 })
@@ -155,11 +157,14 @@ export function useUploads(token: string, onAdded: (f: DriveFile) => void) {
     }
   }, [run])
 
+  /** `bandOf` names the band a file was already sorted into, e.g. by its folder. */
   const add = useCallback(
-    (list: FileList | File[]) => {
+    (list: FileList | File[], bandOf?: (f: File) => string | null) => {
       const fresh = Array.from(list).map(f => {
         const key = crypto.randomUUID()
         files.current.set(key, f)
+        const band = bandOf?.(f)
+        if (band) bandIds.current.set(key, band)
         queue.current.push(key)
         return {
           key,

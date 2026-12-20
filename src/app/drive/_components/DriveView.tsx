@@ -18,6 +18,7 @@ import {
   type ZipEntry
 } from '../../setlist/_lib/zip'
 import { driveApi, isNotFound, type DriveFile, type Folder } from '../_lib/api'
+import { bandFromPath, filesFromDrop } from '../_lib/folders'
 import { applyFilter, bandLabel, sections, type Filter } from '../_lib/group'
 import { useUploads } from '../_lib/uploads'
 import { Lightbox } from './Lightbox'
@@ -63,6 +64,7 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
   const [dragging, setDragging] = useState(false)
   const [zip, setZip] = useState<{ files: number; total: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const folderRef = useRef<HTMLInputElement>(null)
 
   const canEdit = data?.access.role === 'edit'
   const files = data?.files ?? []
@@ -93,7 +95,15 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
       e.preventDefault()
       depth = 0
       setDragging(false)
-      if (e.dataTransfer?.files.length) uploads.add(e.dataTransfer.files)
+      if (!e.dataTransfer) return
+      // A folder named after a band sorts its photos there, whatever the camera clock says.
+      filesFromDrop(e.dataTransfer).then(list => {
+        const paths = new Map(list.map(x => [x.file, x.path]))
+        uploads.add(
+          list.map(x => x.file),
+          f => bandFromPath(paths.get(f) ?? '', bands)
+        )
+      }, () => setToast({ text: 'อ่านโฟลเดอร์ไม่สำเร็จ ลองอีกครั้ง' }))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)
@@ -105,7 +115,7 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
       window.removeEventListener('dragover', over)
       window.removeEventListener('drop', drop)
     }
-  }, [canEdit, uploads])
+  }, [canEdit, uploads, bands])
 
   const fail = () => {
     setToast({ text: 'บันทึกไม่สำเร็จ ลองอีกครั้ง' })
@@ -276,6 +286,30 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
                     hidden
                     onChange={e => {
                       if (e.target.files) uploads.add(e.target.files)
+                      e.target.value = ''
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => folderRef.current?.click()}
+                    className={`${pill} border border-white/60 px-5 text-white hover:bg-white/10 focus-visible:outline-white`}
+                  >
+                    <MarkUpload className="h-4 w-4" />
+                    อัปโหลดโฟลเดอร์
+                  </button>
+                  <input
+                    ref={folderRef}
+                    type="file"
+                    hidden
+                    {...{ webkitdirectory: '' }}
+                    onChange={e => {
+                      if (e.target.files)
+                        uploads.add(
+                          Array.from(e.target.files).filter(
+                            f => !f.name.startsWith('.')
+                          ),
+                          f => bandFromPath(f.webkitRelativePath, bands)
+                        )
                       e.target.value = ''
                     }}
                   />
@@ -837,8 +871,9 @@ function Empty({ canEdit, onPick }: { canEdit: boolean; onPick: () => void }) {
       {canEdit ? (
         <>
           <p className="mt-2 leading-relaxed">
-            ลากไฟล์มาวางที่หน้านี้ หรือกดอัปโหลด
-            รูปจากกล้องจะถูกจัดเข้าวงตามเวลาที่ถ่ายให้เอง
+            ลากไฟล์หรือโฟลเดอร์มาวางที่หน้านี้ หรือกดอัปโหลด
+            โฟลเดอร์ที่ตั้งชื่อตามวงจะถูกจัดเข้าวงนั้น
+            ไฟล์อื่นจัดเข้าวงตามเวลาที่ถ่ายให้เอง
           </p>
           <button
             type="button"

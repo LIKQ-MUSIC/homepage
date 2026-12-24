@@ -2,7 +2,7 @@
 jest.mock('client-zip', () => ({}))
 
 import type { DriveFile } from './api'
-import { entries, parts, totalBytes } from './save'
+import { ahead, entries, parts, totalBytes } from './save'
 
 const f = (name: string, size: number, preview = true) =>
   ({
@@ -41,5 +41,16 @@ describe('parts', () => {
       [1]
     ])
     expect(parts([], 8)).toEqual([])
+  })
+})
+
+describe('ahead', () => {
+  const list = (n: number, bytes: number) =>
+    Array.from({ length: n }, (_, i) => ({ path: `${i}`, url: '', bytes, at: '' }))
+  it('fills the lanes, stays within the memory limit, and never stalls on a big file', () => {
+    expect(ahead(list(100, 1), 0, 1000)).toBe(32)
+    expect(ahead(list(100, 10), 0, 45)).toBe(4)
+    expect(ahead(list(3, 500), 1, 45)).toBe(1)
+    expect(ahead(list(3, 1), 2, 1000)).toBe(1)
   })
 })

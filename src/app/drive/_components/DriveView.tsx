@@ -492,7 +492,7 @@ export function DriveView({ token }: { token: string }) {
     <div
       className={`${selecting ? 'pb-40' : 'pb-24'} motion-reduce:[&_*]:!transition-none`}
     >
-      {line && data && (
+      {line && (
         // LINE's own browser rarely saves files: say so before anyone taps download.
         <div className="bg-likq-lavender-pale px-4 py-2.5 text-sm text-likq-ink">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -642,7 +642,11 @@ export function DriveView({ token }: { token: string }) {
             )}
           </>
         ) : (
-          <div className="mt-3 h-28 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none" />
+          // As tall as the header it stands in for, so nothing below jumps when the data lands.
+          <div
+            key="loading"
+            className={`mt-3 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none ${bandParam ? 'h-[20.25rem] sm:h-56' : 'h-28'}`}
+          />
         )}
       </HeaderLane>
 
@@ -681,10 +685,7 @@ export function DriveView({ token }: { token: string }) {
                   ) : (
                     <MarkSelect className="h-4 w-4" />
                   )}
-                  {selecting ? 'เลิก' : 'เลือก'}
-                  <span className="hidden sm:inline">
-                    {selecting ? 'เลือก' : 'รูป'}
-                  </span>
+                  {selecting ? 'เลิกเลือก' : 'เลือกรูป'}
                 </button>
               )}
               {canSaveShown && heroOut && !selecting && (
@@ -907,7 +908,8 @@ export function DriveView({ token }: { token: string }) {
           files={saveFor.files}
           unit={unit}
           job={save.job}
-          initialSize={saveFor.size}
+          size={saveFor.size}
+          onSize={size => setSaveFor(s => s && { ...s, size })}
           onStart={(list, from) => {
             saving.current = saveFor
             save.start(saveFor.title, saveFor.zip, list, from)

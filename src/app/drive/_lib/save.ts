@@ -1,0 +1,175 @@
+import { downloadZip } from 'client-zip'
+import { useCallback, useRef, useState } from 'react'
+import { clean, zipSupported } from '../../setlist/_lib/zip'
+import type { DriveFile } from './api'
+
+export type Size = 'social' | 'original'
+
+export type Entry = { path: string; url: string; bytes: number; at: string }
+
+// A phone holds each part in memory before saving it, so a part stays small enough for any of them.
+export const PART_BYTES = 200 * 1024 * 1024
+// Previews measured about 310 KB; their real size is only known once fetched.
+const PREVIEW_GUESS = 330 * 1024
+
+/** Two cameras both make IMG_0001.JPG: the ZIP keeps both. */
+function uniquePath(name: string, ext: string | null, seen: Map<string, number>) {
+  const dot = name.lastIndexOf('.')
+  const stem = clean(dot > 0 ? name.slice(0, dot) : name) || 'file'
+  const tail = ext ?? (dot > 0 ? name.slice(dot) : '')
+  const key = `${stem}${tail}`.toLowerCase()
+  const n = (seen.get(key) ?? 0) + 1
+  seen.set(key, n)
+  return n === 1 ? `${stem}${tail}` : `${stem} (${n})${tail}`
+}
+
+/** What goes in the ZIP: the 2048px preview for social, the file as uploaded otherwise. */
+export function entries(files: DriveFile[], size: Size): Entry[] {
+  const seen = new Map<string, number>()
+  return files.map(f => {
+    const small = size === 'social' && f.preview_url
+    return {
+      path: uniquePath(f.name, small ? '.webp' : null, seen),
+      url: small ? f.preview_url! : f.download_url,
+      bytes: small ? Math.min(f.size, PREVIEW_GUESS) : f.size,
+      at: f.taken_at ?? f.created_at
+    }
+  })
+}
+
+export const totalBytes = (list: Entry[]) => list.reduce((n, e) => n + e.bytes, 0)
+
+/** Consecutive runs of at most `limit` bytes; a single bigger file gets a part of its own. */
+export function parts(list: Entry[], limit = PART_BYTES): Entry[][] {
+  const out: Entry[][] = []
+  let cur: Entry[] = []
+  let bytes = 0
+  for (const e of list) {
+    if (cur.length && bytes + e.bytes > limit) {
+      out.push(cur)
+      cur = []
+      bytes = 0
+    }
+    cur.push(e)
+    bytes += e.bytes
+  }
+  if (cur.length) out.push(cur)
+  return out
+}
+
+/** Streams to one file where the browser can write to disk; elsewhere, ZIP parts built in memory. */
+export const oneFile = () => zipSupported()
+
+export const inLine = () =>
+  typeof navigator !== 'undefined' && /\bLine\//i.test(navigator.userAgent)
+
+async function get(url: string, signal: AbortSignal) {
+  for (let i = 0; ; i++) {
+    const res = await fetch(url, { signal })
+    if (res.ok) return res
+    // One retry: a cold file at the edge can fail once under load.
+    if (i > 0 || res.status < 500) throw new Error(`${res.status}`)
+    await new Promise(r => setTimeout(r, 1000))
+  }
+}
+
+// A file not yet at the edge comes out of storage slowly; asking for the next few at once hides most of that wait.
+const AHEAD = 6
+
+/** The ZIP's files in order, with up to AHEAD requests already on the way. */
+function inputs(list: Entry[], signal: AbortSignal, onFile: () => void) {
+  const queue: Promise<Response>[] = []
+  let next = 0
+  const fill = () => {
+    while (next < list.length && queue.length < AHEAD) {
+      const p = get(list[next++].url, signal)
+      // Awaited in turn below; this only keeps a cancel from reporting every queued request.
+      p.catch(() => {})
+      queue.push(p)
+    }
+  }
+  return (async function* () {
+    for (const e of list) {
+      fill()
+      const res = await queue.shift()!
+      yield { name: e.path, input: res, lastModified: new Date(e.at) }
+      onFile()
+    }
+  })()
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.append(a)
+  a.click()
+  a.remove()
+  // The browser has the file by then; the URL only holds memory.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+export type Job = {
+  title: string
+  done: number
+  total: number
+  part: number
+  parts: number
+  status: 'running' | 'done' | 'error' | 'cancelled'
+}
+
+/** One download at a time for the page: progress, cancel, and how it ended. */
+export function useSave() {
+  const [job, setJob] = useState<Job | null>(null)
+  const ctl = useRef<AbortController | null>(null)
+
+  const start = useCallback(async (title: string, zipName: string, list: Entry[]) => {
+    ctl.current?.abort()
+    const c = new AbortController()
+    ctl.current = c
+    const groups = oneFile() ? [list] : parts(list)
+    let done = 0
+    const tick = (part: number) =>
+      setJob({ title, done, total: list.length, part, parts: groups.length, status: 'running' })
+    tick(1)
+    try {
+      if (oneFile()) {
+        const picker = (
+          window as unknown as {
+            showSaveFilePicker: (o: object) => Promise<FileSystemFileHandle>
+          }
+        ).showSaveFilePicker
+        const handle = await picker({
+          suggestedName: `${zipName}.zip`,
+          types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }]
+        })
+        // pipeTo aborts the file on failure or cancel: no half ZIP is left behind.
+        await downloadZip(inputs(list, c.signal, () => (done++, tick(1))))
+          .body!.pipeTo(await handle.createWritable(), { signal: c.signal })
+      } else {
+        for (const [i, g] of groups.entries()) {
+          tick(i + 1)
+          const blob = await downloadZip(
+            inputs(g, c.signal, () => (done++, tick(i + 1)))
+          ).blob()
+          if (c.signal.aborted) throw new DOMException('cancelled', 'AbortError')
+          saveBlob(
+            blob,
+            groups.length > 1
+              ? `${zipName} (${i + 1} จาก ${groups.length}).zip`
+              : `${zipName}.zip`
+          )
+        }
+      }
+      setJob(j => j && { ...j, done: list.length, status: 'done' })
+    } catch (e) {
+      const cancelled = (e as Error).name === 'AbortError' || c.signal.aborted
+      setJob(j => j && { ...j, status: cancelled ? 'cancelled' : 'error' })
+    }
+  }, [])
+
+  const cancel = useCallback(() => ctl.current?.abort(), [])
+  const clear = useCallback(() => setJob(null), [])
+  return { job, start, cancel, clear }
+}

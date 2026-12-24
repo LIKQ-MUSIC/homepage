@@ -10,7 +10,7 @@ import { actorName, groupActivity, type ActivityGroup } from '../_lib/group'
 import { MarkFile, MarkRestore, MarkSelect } from './marks'
 
 /** A side sheet on wide screens, a bottom sheet on phones. */
-function Sheet({
+export function Sheet({
   title,
   onClose,
   children,

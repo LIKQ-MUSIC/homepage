@@ -1,5 +1,14 @@
 import type { Activity, Band, DriveFile } from './api'
-import { applyFilter, groupActivity, sections } from './group'
+import {
+  applyFilter,
+  bandMatches,
+  bandSlug,
+  byStage,
+  filterFromParam,
+  filterParam,
+  groupActivity,
+  sections
+} from './group'
 
 const band = (id: string, stage_time: string): Band => ({
   id,
@@ -111,5 +120,45 @@ describe('groupActivity', () => {
       row('4', 'owner', 'share', '2026-12-13T06:58:00Z', 'edit:b@x.com')
     ])
     expect(g).toHaveLength(4)
+  })
+})
+
+describe('band links and search', () => {
+  const named = (id: string, name: string, stage_time: string | null): Band => ({
+    id,
+    name,
+    stage_time,
+    set_minutes: 30
+  })
+  const bands = [
+    named('x1', 'Stang Kanlaya', '14:47:00'),
+    named('x2', 'SUNJI', '14:26:00'),
+    named('x3', '30Days2Goodbye Project', '13:19:00'),
+    named('x4', 'Noyja', null)
+  ]
+
+  it('slugs names for links and reads them back, ids too', () => {
+    expect(bandSlug('30Days2Goodbye Project')).toBe('30days2goodbye-project')
+    expect(bandSlug(' 2nd Dimension ')).toBe('2nd-dimension')
+    expect(filterParam({ band: 'x1' }, bands)).toBe('stang-kanlaya')
+    expect(filterFromParam('stang-kanlaya', bands)).toEqual({ band: 'x1' })
+    expect(filterFromParam('Stang Kanlaya', bands)).toEqual({ band: 'x1' })
+    expect(filterFromParam('x2', bands)).toEqual({ band: 'x2' })
+    expect(filterFromParam('unsorted', bands)).toBe('unsorted')
+    expect(filterFromParam('nobody', bands)).toBe('all')
+    expect(filterFromParam(null, bands)).toBe('all')
+    expect(filterParam('all', bands)).toBeNull()
+  })
+
+  it('matches parts of a name whatever the case or spacing', () => {
+    const hit = (q: string) => bands.filter(b => bandMatches(b, q)).map(b => b.id)
+    expect(hit('stang')).toEqual(['x1'])
+    expect(hit('STANGKAN')).toEqual(['x1'])
+    expect(hit('30 days')).toEqual(['x3'])
+    expect(hit('')).toHaveLength(4)
+  })
+
+  it('orders bands by the time they played, untimed last', () => {
+    expect(byStage(bands).map(b => b.id)).toEqual(['x3', 'x2', 'x1', 'x4'])
   })
 })

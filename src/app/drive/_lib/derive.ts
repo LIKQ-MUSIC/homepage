@@ -16,7 +16,9 @@ export async function fingerprint(file: Blob) {
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-const THUMB_EDGE = 640
+// Short side: fills a square grid tile on a 3x phone. The long side is capped for panoramas.
+const THUMB_SHORT = 360
+const THUMB_LONG = 1080
 const PREVIEW_EDGE = 2048
 
 /** Draws `src` scaled to fit `edge` and encodes it; WebP where the browser can, JPEG otherwise. */
@@ -24,9 +26,11 @@ async function encode(
   src: CanvasImageSource,
   w: number,
   h: number,
-  edge: number
+  edge: number,
+  short = Infinity,
+  quality = 0.82
 ) {
-  const scale = Math.min(1, edge / Math.max(w, h))
+  const scale = Math.min(1, edge / Math.max(w, h), short / Math.min(w, h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(w * scale))
   canvas.height = Math.max(1, Math.round(h * scale))
@@ -36,7 +40,7 @@ async function encode(
   ctx.drawImage(src, 0, 0, canvas.width, canvas.height)
   const as = (type: string, q: number) =>
     new Promise<Blob | null>(r => canvas.toBlob(r, type, q))
-  const webp = await as('image/webp', 0.82)
+  const webp = await as('image/webp', quality)
   // Safari before 17 has no WebP encoder and hands back a PNG instead.
   const blob = webp?.type === 'image/webp' ? webp : await as('image/jpeg', 0.85)
   return blob && { blob, canvas }
@@ -54,7 +58,7 @@ async function fromImage(file: Blob) {
       ? await encode(bmp, bmp.width, bmp.height, PREVIEW_EDGE)
       : null
     const src = preview?.canvas ?? bmp
-    const thumb = await encode(src, src.width, src.height, THUMB_EDGE)
+    const thumb = await encode(src, src.width, src.height, THUMB_LONG, THUMB_SHORT, 0.7)
     return { thumb: thumb?.blob ?? null, preview: preview?.blob ?? null }
   } finally {
     bmp.close()
@@ -84,7 +88,7 @@ function fromVideo(file: Blob) {
       // HEVC in Chrome: sound decodes, picture does not.
       if (!v.videoWidth) return done(null)
       done(
-        (await encode(v, v.videoWidth, v.videoHeight, THUMB_EDGE))?.blob ?? null
+        (await encode(v, v.videoWidth, v.videoHeight, THUMB_LONG, THUMB_SHORT, 0.7))?.blob ?? null
       )
     }
     v.onerror = () => done(null)

@@ -65,34 +65,54 @@ export const inLine = () =>
 
 async function get(url: string, signal: AbortSignal) {
   for (let i = 0; ; i++) {
-    const res = await fetch(url, { signal })
-    if (res.ok) return res
-    // One retry: a cold file at the edge can fail once under load.
-    if (i > 0 || res.status < 500) throw new Error(`${res.status}`)
+    let status = 0
+    try {
+      const res = await fetch(url, { signal })
+      status = res.status
+      if (res.ok) return await res.blob()
+    } catch (e) {
+      if (signal.aborted || i > 0) throw e
+    }
+    // One retry: a cold file can fail, or drop halfway, once under load.
+    if (i > 0 || (status && status < 500)) throw new Error(`${status}`)
     await new Promise(r => setTimeout(r, 1000))
   }
 }
 
-// A file not yet at the edge comes out of storage slowly; asking for the next few at once hides most of that wait.
-const AHEAD = 6
+// A file not yet at the edge comes out of storage slowly and unevenly: with many on the way,
+// one stuck file does not hold up the rest.
+const LANES = 32
+const aheadBytes = () =>
+  (platform() === 'computer' ? 320 : 96) * 1024 * 1024
 
-/** The ZIP's files in order, with up to AHEAD requests already on the way. */
-function inputs(list: Entry[], signal: AbortSignal, onFile: () => void) {
-  const queue: Promise<Response>[] = []
-  let next = 0
-  const fill = () => {
-    while (next < list.length && queue.length < AHEAD) {
-      const p = get(list[next++].url, signal)
-      // Awaited in turn below; this only keeps a cancel from reporting every queued request.
-      p.catch(() => {})
-      queue.push(p)
-    }
+/** How many files from `next` on may be on the way: up to LANES, and no more than `limit` bytes held (always one). */
+export function ahead(list: Entry[], from: number, limit: number) {
+  let n = 0
+  let bytes = 0
+  while (from + n < list.length && n < LANES) {
+    bytes += list[from + n].bytes
+    if (n && bytes > limit) break
+    n++
   }
+  return n
+}
+
+/** The ZIP's files in order, each read in full ahead of its turn. */
+function inputs(list: Entry[], signal: AbortSignal, onFile: () => void) {
+  const limit = aheadBytes()
+  const queue: Promise<Blob>[] = []
+  let next = 0
   return (async function* () {
-    for (const e of list) {
-      fill()
-      const res = await queue.shift()!
-      yield { name: e.path, input: res, lastModified: new Date(e.at) }
+    for (let i = 0; i < list.length; i++) {
+      const until = i + ahead(list, i, limit)
+      while (next < until) {
+        const p = get(list[next++].url, signal)
+        // Awaited in turn below; this only keeps a cancel from reporting every queued request.
+        p.catch(() => {})
+        queue.push(p)
+      }
+      const input = await queue.shift()!
+      yield { name: list[i].path, input, lastModified: new Date(list[i].at) }
       onFile()
     }
   })()
@@ -224,7 +244,7 @@ export function useSave() {
     try {
       const out: File[] = []
       for await (const x of inputs(slice, c.signal, () => setJob(j => j && { ...j, done: ++done }))) {
-        const blob = await x.input.blob()
+        const blob = x.input
         out.push(new File([blob], x.name, { type: blob.type || 'image/jpeg', lastModified: x.lastModified.getTime() }))
       }
       ready.current = out

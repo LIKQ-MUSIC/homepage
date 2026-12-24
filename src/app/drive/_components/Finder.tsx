@@ -113,7 +113,7 @@ export function BandFinder({
                     <span className="absolute inset-0 bg-gradient-to-t from-likq-ink from-10% via-likq-ink/85 via-55% to-likq-ink/0" />
                   </>
                 )}
-                <span className="relative text-[0.9375rem] font-bold leading-snug [overflow-wrap:break-word] sm:text-base">
+                <span className="relative text-base font-bold leading-snug [overflow-wrap:break-word]">
                   {b.name}
                 </span>
                 <span
@@ -209,7 +209,8 @@ export function DownloadSheet({
   files,
   unit,
   job,
-  initialSize,
+  size: picked,
+  onSize: setSize,
   onStart,
   onPrepare,
   onShare,
@@ -223,7 +224,9 @@ export function DownloadSheet({
   files: DriveFile[]
   unit: string
   job: Job | null
-  initialSize: Size | null
+  /** Null until the customer picks: the page never picks a size for them. */
+  size: Size | null
+  onSize: (size: Size) => void
   onStart: (list: Entry[], fromPart?: number) => void
   onPrepare: (list: Entry[], batch?: number) => void
   onShare: () => void
@@ -235,12 +238,9 @@ export function DownloadSheet({
   const phone =
     typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches
   const hasPreview = files.some(f => f.preview_url)
-  // Without a file to stream into, originals arrive as many 200 MB ZIPs: social is the better start.
-  const manyZips = !oneFile() && parts(entries(files, 'original')).length > 3
-  const [size, setSize] = useState<Size>(
-    initialSize ?? (hasPreview && (phone || manyZips) ? 'social' : 'original')
-  )
-  const list = useMemo(() => entries(files, size), [files, size])
+  // Files with no small copy only come as originals: nothing to pick.
+  const size = picked ?? (hasPreview ? null : 'original')
+  const list = useMemo(() => entries(files, size ?? 'original'), [files, size])
   const bytes = {
     social: useMemo(() => totalBytes(entries(files, 'social')), [files]),
     original: useMemo(() => files.reduce((n, f) => n + f.size, 0), [files])
@@ -260,7 +260,7 @@ export function DownloadSheet({
   // Safari opens the same band with the size already picked: one tap left.
   const external = () => {
     const u = new URL(window.location.href)
-    u.searchParams.set('save', size)
+    if (size) u.searchParams.set('save', size)
     u.searchParams.set('openExternalBrowser', '1')
     return u.toString()
   }
@@ -323,17 +323,22 @@ export function DownloadSheet({
               : `บันทึก ${mine.total.toLocaleString()} ${unit}ลงแอปรูปภาพ`}
           </button>
         ) : mine.status === 'error' ? (
-          <button
-            type="button"
-            onClick={() =>
-              mine.how === 'photos'
-                ? onPrepare(list, mine.saved)
-                : onStart(list, mine.saved)
-            }
-            className={primary}
-          >
-            ลองอีกครั้ง
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                mine.how === 'photos'
+                  ? onPrepare(list, mine.saved)
+                  : onStart(list, mine.saved)
+              }
+              className={primary}
+            >
+              ลองอีกครั้ง
+            </button>
+            <button type="button" onClick={onCancel} className={secondary}>
+              เลือกขนาดหรือวิธีอื่น
+            </button>
+          </>
         ) : (
           <>
             {line && mine.how === 'zip' && openOutside}
@@ -360,14 +365,20 @@ export function DownloadSheet({
             (line ? (
               <div className="flex flex-col gap-2">
                 {openOutside}
-                <button
-                  type="button"
-                  onClick={() => onStart(list)}
-                  className={`${btn} min-h-11 text-sm text-likq-ink hover:bg-likq-lavender-pale`}
-                >
-                  ลองโหลดใน LINE
-                </button>
+                {size && (
+                  <button
+                    type="button"
+                    onClick={() => onStart(list)}
+                    className={`${btn} min-h-11 text-sm text-likq-ink hover:bg-likq-lavender-pale`}
+                  >
+                    ลองโหลดใน LINE
+                  </button>
+                )}
               </div>
+            ) : !size ? (
+              <button type="button" disabled className={`${secondary} disabled:cursor-not-allowed disabled:hover:bg-transparent`}>
+                เลือกขนาดก่อนดาวน์โหลด
+              </button>
             ) : (
               <div className="flex flex-col gap-2">
                 {busy && (
@@ -409,30 +420,32 @@ export function DownloadSheet({
             <Option
               on={size === 'social'}
               onPick={() => setSize('social')}
-              title="ขนาดลงโซเชียล"
-              note={`ประมาณ ${formatBytes(bytes.social)} ชัดพอสำหรับโพสต์ เหมาะกับมือถือ ลง IG ได้เลย`}
+              title="For Social"
+              note={`ประมาณ ${formatBytes(bytes.social)} โหลดเร็ว ชัดพอสำหรับลง IG`}
             />
             <Option
               on={size === 'original'}
               onPick={() => setSize('original')}
-              title="ไฟล์ต้นฉบับ"
-              note={`${formatBytes(bytes.original)} ชัดที่สุด เหมาะกับคอมพิวเตอร์`}
+              title="ต้นฉบับ"
+              note={`${formatBytes(bytes.original)} ไฟล์เต็มจากกล้อง โหลดช้ากว่า`}
             />
           </div>
         </fieldset>
       )}
-      <p className="mt-4 text-sm leading-relaxed">
-        {photos
-          ? batches > 1
-            ? `บันทึกลงแอปรูปภาพทีละชุด ชุดละ ${PHOTOS_MAX} ${unit} แตะบันทึกทุกชุดจนครบ หรือโหลดเป็น ZIP`
-            : 'บันทึกลงแอปรูปภาพได้ตรง ๆ หรือโหลดเป็น ZIP'
-          : oneFile()
-            ? 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว) เลือกที่เก็บได้'
-            : zips > 1
-              ? `ได้ ZIP ${zips} ไฟล์ ไฟล์ละไม่เกิน 200 MB เบราว์เซอร์อาจถามก่อนเก็บแต่ละไฟล์`
-              : 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว)'}
-        {!line && !photos && ` ${WHERE[platform()]}`}
-      </p>
+      {size && (
+        <p className="mt-4 text-sm leading-relaxed">
+          {photos
+            ? batches > 1
+              ? `บันทึกลงแอปรูปภาพทีละชุด ชุดละ ${PHOTOS_MAX} ${unit} แตะบันทึกทุกชุดจนครบ หรือโหลดเป็น ZIP`
+              : 'บันทึกลงแอปรูปภาพได้ตรง ๆ หรือโหลดเป็น ZIP'
+            : oneFile()
+              ? 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว) เลือกที่เก็บได้'
+              : zips > 1
+                ? `ได้ ZIP ${zips} ไฟล์ ไฟล์ละไม่เกิน 200 MB เบราว์เซอร์อาจถามก่อนเก็บแต่ละไฟล์`
+                : 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว)'}
+          {!line && !photos && ` ${WHERE[platform()]}`}
+        </p>
+      )}
       {!phone && size === 'original' && zips > 3 && (
         <p className="mt-3 rounded-2xl bg-likq-lavender-pale px-4 py-3 text-sm leading-relaxed text-likq-ink">
           ต้นฉบับจะได้ ZIP {zips} ไฟล์ ถ้าอยากได้ไฟล์เดียว เปิดลิงก์นี้ใน Chrome หรือ Edge
@@ -440,8 +453,8 @@ export function DownloadSheet({
       )}
       {phone && size === 'original' && bytes.original > 2 * 1024 ** 3 && (
         <p className="mt-3 rounded-2xl bg-likq-lavender-pale px-4 py-3 text-sm leading-relaxed text-likq-ink">
-          ไฟล์ต้นฉบับ {formatBytes(bytes.original)} ใหญ่มากสำหรับมือถือ
-          แนะนำขนาดลงโซเชียล หรือเปิดลิงก์นี้บนคอมพิวเตอร์
+          ต้นฉบับ {formatBytes(bytes.original)} เช็กพื้นที่ว่างในเครื่องก่อน
+          และเปิดหน้านี้ค้างไว้จนโหลดเสร็จ
         </p>
       )}
       {line && !mine && (

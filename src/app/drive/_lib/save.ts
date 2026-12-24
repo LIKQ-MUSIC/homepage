@@ -63,59 +63,82 @@ export const oneFile = () => zipSupported()
 export const inLine = () =>
   typeof navigator !== 'undefined' && /\bLine\//i.test(navigator.userAgent)
 
-async function get(url: string, signal: AbortSignal) {
-  for (let i = 0; ; i++) {
+// A file not yet at the edge can fail, or drop halfway: one bad moment must not end a long download.
+const TRIES = 4
+
+async function get(url: string, signal: AbortSignal, onBytes: (n: number) => void) {
+  for (let i = 1; ; i++) {
     let status = 0
+    let got = 0
     try {
       const res = await fetch(url, { signal })
       status = res.status
-      if (res.ok) return await res.blob()
+      if (res.ok) {
+        const reader = res.body!.getReader()
+        const chunks: Uint8Array<ArrayBuffer>[] = []
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          chunks.push(value)
+          got += value.length
+          onBytes(value.length)
+        }
+        return new Blob(chunks, { type: res.headers.get('content-type') ?? '' })
+      }
     } catch (e) {
-      if (signal.aborted || i > 0) throw e
+      onBytes(-got)
+      if (signal.aborted || i >= TRIES) throw e
     }
-    // One retry: a cold file can fail, or drop halfway, once under load.
-    if (i > 0 || (status && status < 500)) throw new Error(`${status}`)
-    await new Promise(r => setTimeout(r, 1000))
+    if (i >= TRIES || (status >= 400 && status < 500)) throw new Error(`${status}`)
+    await new Promise(r => setTimeout(r, 1000 * i))
   }
 }
 
-// A file not yet at the edge comes out of storage slowly and unevenly: with many on the way,
-// one stuck file does not hold up the rest.
 const LANES = 32
 const aheadBytes = () =>
   (platform() === 'computer' ? 320 : 96) * 1024 * 1024
 
-/** How many files from `next` on may be on the way: up to LANES, and no more than `limit` bytes held (always one). */
-export function ahead(list: Entry[], from: number, limit: number) {
-  let n = 0
+/**
+ * Loads many at once and hands each over as it lands, so one slow file holds up nothing.
+ * At most LANES on the way, and no more than `limit` bytes (always one, however big).
+ */
+export async function* pool<T>(list: Entry[], limit: number, load: (e: Entry) => Promise<T>) {
+  const going = new Map<Entry, Promise<{ entry: Entry; value: T }>>()
+  let next = 0
   let bytes = 0
-  while (from + n < list.length && n < LANES) {
-    bytes += list[from + n].bytes
-    if (n && bytes > limit) break
-    n++
+  while (next < list.length || going.size) {
+    while (
+      next < list.length &&
+      going.size < LANES &&
+      (!going.size || bytes + list[next].bytes <= limit)
+    ) {
+      const entry = list[next++]
+      bytes += entry.bytes
+      const p = load(entry).then(value => ({ entry, value }))
+      // The race below reports it; this only keeps a cancel from reporting every other request.
+      p.catch(() => {})
+      going.set(entry, p)
+    }
+    const got = await Promise.race(going.values())
+    going.delete(got.entry)
+    bytes -= got.entry.bytes
+    yield got
   }
-  return n
 }
 
-/** The ZIP's files in order, each read in full ahead of its turn. */
-function inputs(list: Entry[], signal: AbortSignal, onFile: () => void) {
-  const limit = aheadBytes()
-  const queue: Promise<Blob>[] = []
-  let next = 0
-  return (async function* () {
-    for (let i = 0; i < list.length; i++) {
-      const until = i + ahead(list, i, limit)
-      while (next < until) {
-        const p = get(list[next++].url, signal)
-        // Awaited in turn below; this only keeps a cancel from reporting every queued request.
-        p.catch(() => {})
-        queue.push(p)
-      }
-      const input = await queue.shift()!
-      yield { name: list[i].path, input, lastModified: new Date(list[i].at) }
-      onFile()
-    }
-  })()
+/** The ZIP's files, in the order they arrive. */
+async function* inputs(
+  list: Entry[],
+  signal: AbortSignal,
+  onFile: () => void,
+  onBytes: (n: number) => void
+) {
+  for await (const { entry, value } of pool(list, aheadBytes(), e =>
+    get(e.url, signal, onBytes)
+  )) {
+    yield { name: entry.path, input: value, lastModified: new Date(entry.at) }
+    onFile()
+  }
 }
 
 function saveBlob(blob: Blob, name: string) {
@@ -134,6 +157,9 @@ export type Job = {
   title: string
   done: number
   total: number
+  /** Received so far, of `size`: moves while the first files are still on their way. */
+  bytes: number
+  size: number
   part: number
   parts: number
   /** ZIP parts already saved: a retry carries on from the next one. */
@@ -178,8 +204,19 @@ export function useSave() {
     ctl.current?.abort()
     const c = new AbortController()
     ctl.current = c
-    setJob({ title, done: 0, total: list.length, part: from + 1, parts: groups, saved: from, status: 'running', how })
+    setJob({ title, done: 0, total: list.length, bytes: 0, size: totalBytes(list), part: from + 1, parts: groups, saved: from, status: 'running', how })
     return c
+  }
+  // Every chunk of 32 downloads would redraw the page: a few times a second is enough.
+  const counter = (c: AbortController, start = 0) => {
+    let bytes = start
+    let shown = 0
+    return (n: number) => {
+      bytes += n
+      if (c.signal.aborted || performance.now() - shown < 250) return
+      shown = performance.now()
+      setJob(j => j && { ...j, bytes })
+    }
   }
   const failed = (e: unknown, c: AbortController) => {
     const cancelled = (e as Error).name === 'AbortError' || c.signal.aborted
@@ -194,6 +231,7 @@ export function useSave() {
     const tick = (part: number) =>
       setJob(j => j && { ...j, done, part })
     tick(from + 1)
+    const onBytes = counter(c, totalBytes(groups.slice(0, from).flat()))
     try {
       if (oneFile()) {
         const picker = (
@@ -206,13 +244,13 @@ export function useSave() {
           types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }]
         })
         // pipeTo aborts the file on failure or cancel: no half ZIP is left behind.
-        await downloadZip(inputs(list, c.signal, () => (done++, tick(1))))
+        await downloadZip(inputs(list, c.signal, () => (done++, tick(1)), onBytes))
           .body!.pipeTo(await handle.createWritable(), { signal: c.signal })
       } else {
         for (let i = from; i < groups.length; i++) {
           tick(i + 1)
           const blob = await downloadZip(
-            inputs(groups[i], c.signal, () => (done++, tick(i + 1)))
+            inputs(groups[i], c.signal, () => (done++, tick(i + 1)), onBytes)
           ).blob()
           if (c.signal.aborted) throw new DOMException('cancelled', 'AbortError')
           saveBlob(
@@ -243,7 +281,7 @@ export function useSave() {
     pending.current = { title, list, batch }
     try {
       const out: File[] = []
-      for await (const x of inputs(slice, c.signal, () => setJob(j => j && { ...j, done: ++done }))) {
+      for await (const x of inputs(slice, c.signal, () => setJob(j => j && { ...j, done: ++done }), counter(c, totalBytes(list.slice(0, batch * PHOTOS_MAX))))) {
         const blob = x.input
         out.push(new File([blob], x.name, { type: blob.type || 'image/jpeg', lastModified: x.lastModified.getTime() }))
       }

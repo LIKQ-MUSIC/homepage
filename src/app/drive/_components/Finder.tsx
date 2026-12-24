@@ -275,7 +275,9 @@ export function DownloadSheet({
       <div className="h-2 overflow-hidden rounded-full bg-likq-lavender-pale">
         <div
           className="h-full rounded-full bg-likq-ink transition-[width] duration-300"
-          style={{ width: `${(mine.done / Math.max(1, mine.total)) * 100}%` }}
+          style={{
+            width: `${running ? Math.min(99, Math.max(mine.done / Math.max(1, mine.total), mine.bytes / Math.max(1, mine.size)) * 100) : (mine.done / Math.max(1, mine.total)) * 100}%`
+          }}
         />
       </div>
       <p className="mt-2 text-sm font-bold tabular-nums text-likq-ink">
@@ -308,7 +310,7 @@ export function DownloadSheet({
                 : mine.saved > 0
                 ? `ZIP ${mine.saved} ไฟล์แรกบันทึกไว้แล้ว ลองอีกครั้งจะโหลดต่อจากไฟล์ที่ ${mine.saved + 1}`
                 : 'เน็ตอาจหลุดระหว่างโหลด ลองอีกครั้งได้เลย'
-              : 'เปิดหน้านี้ค้างไว้จนโหลดเสร็จ ปิดแผงนี้ได้ การโหลดยังทำต่อ'}
+              : `ได้แล้ว ${formatBytes(mine.bytes)} จากประมาณ ${formatBytes(mine.size)} เปิดหน้านี้ค้างไว้จนโหลดเสร็จ ปิดแผงนี้ได้ การโหลดยังทำต่อ`}
       </p>
       <div className="mt-4 flex flex-col gap-2">
         {running ? (

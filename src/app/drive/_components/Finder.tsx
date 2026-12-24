@@ -93,7 +93,7 @@ export function BandFinder({
                 disabled={n === 0}
                 aria-pressed={on}
                 onClick={() => pick({ band: b.id })}
-                className={`group relative flex h-full min-h-[5.25rem] w-full sm:min-h-32 flex-col justify-end overflow-hidden rounded-2xl px-3.5 pb-2.5 pt-6 text-left transition-[transform,box-shadow] duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] ${focusRing} ${
+                className={`group relative flex h-full min-h-[6.5rem] w-full flex-col justify-end overflow-hidden rounded-2xl px-3 pb-2.5 pt-6 sm:min-h-32 sm:px-3.5 text-left transition-[transform,box-shadow] duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${focusRing} ${
                   s?.cover
                     ? 'bg-likq-ink text-white hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-18px_rgba(16,6,159,0.9)]'
                     : 'bg-white text-likq-ink ring-1 ring-inset ring-likq-ink/15 hover:bg-likq-lavender-pale disabled:bg-transparent'
@@ -107,13 +107,13 @@ export function BandFinder({
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                     />
                     {/* Ink from the bottom keeps white names readable on any stage light. */}
-                    <span className="absolute inset-0 bg-gradient-to-t from-likq-ink/95 via-likq-ink/45 to-likq-ink/0" />
+                    <span className="absolute inset-0 bg-gradient-to-t from-likq-ink from-10% via-likq-ink/85 via-55% to-likq-ink/0" />
                   </>
                 )}
-                <span className="relative text-base font-bold leading-snug [overflow-wrap:break-word]">
+                <span className="relative text-[0.9375rem] font-bold leading-snug [overflow-wrap:break-word] sm:text-base">
                   {b.name}
                 </span>
                 <span
@@ -205,6 +205,7 @@ const WHERE = {
 /** The one place a download starts: what you get, how big, how it arrives, then progress and the end. */
 export function DownloadSheet({
   title,
+  from,
   files,
   unit,
   job,
@@ -213,24 +214,31 @@ export function DownloadSheet({
   onPrepare,
   onShare,
   onCancel,
+  onDone,
   onClose
 }: {
   title: string
+  /** Where the files come from when the title does not say, e.g. the band of a picked set. */
+  from?: string
   files: DriveFile[]
   unit: string
   job: Job | null
   initialSize: Size | null
   onStart: (list: Entry[], fromPart?: number) => void
-  onPrepare: (list: Entry[]) => void
+  onPrepare: (list: Entry[], batch?: number) => void
   onShare: () => void
   onCancel: () => void
+  /** "เสร็จแล้ว": the download is over, nothing left to show for it. */
+  onDone: () => void
   onClose: () => void
 }) {
   const phone =
     typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches
   const hasPreview = files.some(f => f.preview_url)
+  // Without a file to stream into, originals arrive as many 200 MB ZIPs: social is the better start.
+  const manyZips = !oneFile() && parts(entries(files, 'original')).length > 3
   const [size, setSize] = useState<Size>(
-    initialSize ?? (phone && hasPreview ? 'social' : 'original')
+    initialSize ?? (hasPreview && (phone || manyZips) ? 'social' : 'original')
   )
   const list = useMemo(() => entries(files, size), [files, size])
   const bytes = {
@@ -240,13 +248,15 @@ export function DownloadSheet({
   const zips = oneFile() ? 1 : parts(list).length
   const mine = job?.title === title ? job : null
   const running = mine?.status === 'running'
+  const busy =
+    job && !mine && (job.status === 'running' || job.status === 'ready') ? job : null
   const line = inLine()
   const photos =
     phone &&
     !line &&
-    files.length <= PHOTOS_MAX &&
     files.every(f => f.content_type.startsWith('image/')) &&
     canSaveToPhotos()
+  const batches = Math.ceil(files.length / PHOTOS_MAX)
   // Safari opens the same band with the size already picked: one tap left.
   const external = () => {
     const u = new URL(window.location.href)
@@ -271,27 +281,31 @@ export function DownloadSheet({
       <p className="mt-2 text-sm font-bold tabular-nums text-likq-ink">
         {mine.status === 'done'
           ? mine.how === 'photos'
-            ? `ส่ง ${mine.total.toLocaleString()} ${unit}ให้แอปรูปภาพแล้ว`
+            ? `บันทึกครบ ${mine.total.toLocaleString()} ${unit}แล้ว`
             : line
               ? `ส่ง ZIP ให้ LINE แล้ว ${mine.total.toLocaleString()} ${unit}`
               : `โหลดครบ ${mine.total.toLocaleString()} ${unit}แล้ว`
           : mine.status === 'ready'
-            ? `${unit}พร้อมแล้ว ${mine.total.toLocaleString()} ${unit}`
+            ? mine.parts > 1
+              ? `ชุด ${mine.part} จาก ${mine.parts} พร้อมบันทึก · บันทึกแล้ว ${(mine.saved * PHOTOS_MAX).toLocaleString()} จาก ${mine.total.toLocaleString()} ${unit}`
+              : `${unit}พร้อมแล้ว ${mine.total.toLocaleString()} ${unit}`
             : mine.status === 'error'
               ? `โหลดไม่สำเร็จที่${unit}ที่ ${(mine.done + 1).toLocaleString()} จาก ${mine.total.toLocaleString()}`
-              : `กำลังโหลด ${mine.done.toLocaleString()} จาก ${mine.total.toLocaleString()} ${unit}${mine.parts > 1 ? ` · ZIP ไฟล์ที่ ${mine.part} จาก ${mine.parts}` : ''}`}
+              : `กำลังโหลด ${mine.done.toLocaleString()} จาก ${mine.total.toLocaleString()} ${unit}${mine.parts > 1 ? (mine.how === 'photos' ? ` · ชุดที่ ${mine.part} จาก ${mine.parts}` : ` · ZIP ไฟล์ที่ ${mine.part} จาก ${mine.parts}`) : ''}`}
       </p>
       <p className="mt-1 text-sm leading-relaxed">
         {mine.status === 'done'
           ? mine.how === 'photos'
-            ? 'ถ้าเมนูแชร์ปิดไปก่อนกดบันทึก กดบันทึกอีกครั้งได้'
+            ? 'รูปอยู่ในแอปรูปภาพแล้ว'
             : line
               ? 'ถ้าไม่เห็นไฟล์ในเครื่อง แปลว่า LINE ไม่ได้เก็บไว้ เปิดหน้านี้ใน Safari หรือ Chrome แล้วกดโหลดอีกครั้ง'
               : WHERE[platform()]
           : mine.status === 'ready'
-            ? 'แตะปุ่มด้านล่าง แล้วเลือก บันทึกรูปภาพ ในเมนูแชร์'
+            ? `แตะปุ่มด้านล่าง แล้วเลือก บันทึกรูปภาพ ในเมนูแชร์${mine.parts > 1 ? ' ชุดถัดไปจะเตรียมให้เองหลังบันทึก' : ''}`
             : mine.status === 'error'
-              ? mine.saved > 0
+              ? mine.how === 'photos' && mine.saved > 0
+                ? `บันทึกไปแล้ว ${mine.saved} ชุด ลองอีกครั้งจะทำต่อจากชุดที่ ${mine.saved + 1}`
+                : mine.saved > 0
                 ? `ZIP ${mine.saved} ไฟล์แรกบันทึกไว้แล้ว ลองอีกครั้งจะโหลดต่อจากไฟล์ที่ ${mine.saved + 1}`
                 : 'เน็ตอาจหลุดระหว่างโหลด ลองอีกครั้งได้เลย'
               : 'เปิดหน้านี้ค้างไว้จนโหลดเสร็จ ปิดแผงนี้ได้ การโหลดยังทำต่อ'}
@@ -304,13 +318,17 @@ export function DownloadSheet({
           </button>
         ) : mine.status === 'ready' ? (
           <button type="button" onClick={onShare} className={primary}>
-            บันทึก {mine.total.toLocaleString()} {unit}ลงแอปรูปภาพ
+            {mine.parts > 1
+              ? `บันทึกชุด ${mine.part} จาก ${mine.parts} ลงแอปรูปภาพ`
+              : `บันทึก ${mine.total.toLocaleString()} ${unit}ลงแอปรูปภาพ`}
           </button>
         ) : mine.status === 'error' ? (
           <button
             type="button"
             onClick={() =>
-              mine.how === 'photos' ? onPrepare(list) : onStart(list, mine.saved)
+              mine.how === 'photos'
+                ? onPrepare(list, mine.saved)
+                : onStart(list, mine.saved)
             }
             className={primary}
           >
@@ -321,7 +339,7 @@ export function DownloadSheet({
             {line && mine.how === 'zip' && openOutside}
             <button
               type="button"
-              onClick={onClose}
+              onClick={onDone}
               className={line ? secondary : primary}
             >
               เสร็จแล้ว
@@ -352,9 +370,16 @@ export function DownloadSheet({
               </div>
             ) : (
               <div className="flex flex-col gap-2">
+                {busy && (
+                  <p className="mb-1 text-sm leading-relaxed text-likq-ink">
+                    กำลังโหลด {busy.title} อยู่ เริ่มอันนี้จะยกเลิกอันนั้น
+                  </p>
+                )}
                 {photos && (
                   <button type="button" onClick={() => onPrepare(list)} className={primary}>
-                    บันทึก {files.length.toLocaleString()} {unit}ลงแอปรูปภาพ
+                    {batches > 1
+                      ? `บันทึกลงแอปรูปภาพ · ${batches} ชุด`
+                      : `บันทึก ${files.length.toLocaleString()} ${unit}ลงแอปรูปภาพ`}
                   </button>
                 )}
                 <button
@@ -372,17 +397,20 @@ export function DownloadSheet({
       }
     >
       <p className="text-sm tabular-nums">
-        {files.length.toLocaleString()} {unit}
+        {[`${files.length.toLocaleString()} ${unit}`, from].filter(Boolean).join(' · ')}
       </p>
       {hasPreview && (
-        <fieldset className="mt-4" disabled={running}>
+        <fieldset
+          className="mt-4"
+          disabled={!!mine && mine.status !== 'cancelled' && mine.status !== 'error'}
+        >
           <legend className="text-sm font-bold text-likq-ink">เลือกขนาด</legend>
           <div className="mt-2 grid gap-2">
             <Option
               on={size === 'social'}
               onPick={() => setSize('social')}
               title="ขนาดลงโซเชียล"
-              note={`ประมาณ ${formatBytes(bytes.social)} ด้านยาว 2048px เหมาะกับมือถือ ลง IG ได้เลย`}
+              note={`ประมาณ ${formatBytes(bytes.social)} ชัดพอสำหรับโพสต์ เหมาะกับมือถือ ลง IG ได้เลย`}
             />
             <Option
               on={size === 'original'}
@@ -395,13 +423,21 @@ export function DownloadSheet({
       )}
       <p className="mt-4 text-sm leading-relaxed">
         {photos
-          ? 'บันทึกลงแอปรูปภาพได้ตรง ๆ หรือโหลดเป็น ZIP'
+          ? batches > 1
+            ? `บันทึกลงแอปรูปภาพทีละชุด ชุดละ ${PHOTOS_MAX} ${unit} แตะบันทึกทุกชุดจนครบ หรือโหลดเป็น ZIP`
+            : 'บันทึกลงแอปรูปภาพได้ตรง ๆ หรือโหลดเป็น ZIP'
           : oneFile()
-            ? 'ได้ ZIP ไฟล์เดียว เลือกที่เก็บได้'
+            ? 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว) เลือกที่เก็บได้'
             : zips > 1
               ? `ได้ ZIP ${zips} ไฟล์ ไฟล์ละไม่เกิน 200 MB เบราว์เซอร์อาจถามก่อนเก็บแต่ละไฟล์`
-              : 'ได้ ZIP ไฟล์เดียว'}
+              : 'ได้ ZIP ไฟล์เดียว (รูปทั้งหมดรวมในไฟล์เดียว)'}
+        {!line && !photos && ` ${WHERE[platform()]}`}
       </p>
+      {!phone && size === 'original' && zips > 3 && (
+        <p className="mt-3 rounded-2xl bg-likq-lavender-pale px-4 py-3 text-sm leading-relaxed text-likq-ink">
+          ต้นฉบับจะได้ ZIP {zips} ไฟล์ ถ้าอยากได้ไฟล์เดียว เปิดลิงก์นี้ใน Chrome หรือ Edge
+        </p>
+      )}
       {phone && size === 'original' && bytes.original > 2 * 1024 ** 3 && (
         <p className="mt-3 rounded-2xl bg-likq-lavender-pale px-4 py-3 text-sm leading-relaxed text-likq-ink">
           ไฟล์ต้นฉบับ {formatBytes(bytes.original)} ใหญ่มากสำหรับมือถือ
@@ -484,9 +520,13 @@ export function SaveStatus({
           {running
             ? `กำลังโหลด ${job.title} ${job.done.toLocaleString()}/${job.total.toLocaleString()}`
             : job.status === 'ready'
-              ? `${job.title} พร้อมบันทึก แตะเพื่อบันทึกลงแอปรูปภาพ`
+              ? `${job.title} ชุดที่ ${job.part} พร้อมบันทึก แตะเพื่อบันทึก`
               : job.status === 'done'
-                ? `โหลด ${job.title} ครบ ${job.total.toLocaleString()} ${unit}แล้ว`
+                ? job.how === 'photos'
+                  ? `บันทึก ${job.title} ลงแอปรูปภาพแล้ว`
+                  : inLine()
+                    ? `ส่ง ZIP ${job.title} ให้ LINE แล้ว`
+                    : `โหลด ${job.title} ครบ ${job.total.toLocaleString()} ${unit}แล้ว`
                 : job.status === 'error'
                   ? `โหลด ${job.title} ไม่สำเร็จ แตะเพื่อลองอีกครั้ง`
                   : `ยกเลิกการโหลด ${job.title} แล้ว`}

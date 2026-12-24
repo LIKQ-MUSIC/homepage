@@ -105,7 +105,6 @@ export function Lightbox({
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="ปิด"
-            title="ปิด"
             className={ctl}
           >
             <MarkClose className="h-5 w-5" />
@@ -125,7 +124,6 @@ export function Lightbox({
               onClick={() => onStar([f.id], !f.starred)}
               aria-pressed={f.starred}
               aria-label={f.starred ? 'เอาดาวออก' : 'ติดดาว'}
-              title={f.starred ? 'เอาดาวออก' : 'ติดดาว'}
               className={ctl}
             >
               <MarkStar filled={f.starred} className="h-5 w-5" />
@@ -135,19 +133,14 @@ export function Lightbox({
             type="button"
             onClick={() => onPick(f.id)}
             aria-pressed={picked}
-            aria-label={picked ? 'เอาออกจากที่เลือก' : 'เลือกรูปนี้'}
-            title={picked ? 'เอาออกจากที่เลือก' : 'เลือกรูปนี้'}
-            className={ctl}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-likq-beam6 ${picked ? 'bg-white text-likq-ink' : 'text-white hover:bg-white/10'}`}
           >
-            <MarkSelect
-              className={`h-6 w-6 ${picked ? 'text-likq-navy' : ''}`}
-              checked={picked}
-            />
+            <MarkSelect className="h-5 w-5" checked={picked} />
+            {picked ? 'เลือกแล้ว' : 'เลือก'}
           </button>
           <a
             href={f.download_url}
             aria-label="ดาวน์โหลด"
-            title="ดาวน์โหลด"
             className={ctl}
           >
             <MarkDownload className="h-5 w-5" />
@@ -157,7 +150,6 @@ export function Lightbox({
               type="button"
               onClick={() => onDelete(f.id)}
               aria-label="ย้ายไปถังขยะ"
-              title="ย้ายไปถังขยะ"
               className={ctl}
             >
               <MarkBin className="h-5 w-5" />
@@ -190,7 +182,6 @@ export function Lightbox({
               type="button"
               onClick={() => onIndex(prev)}
               aria-label="ก่อนหน้า"
-              title="ก่อนหน้า"
               className={`${ctl} absolute left-3 top-1/2 hidden -translate-y-1/2 bg-white/10 md:grid`}
             >
               <MarkLeft className="h-6 w-6" />
@@ -201,7 +192,6 @@ export function Lightbox({
               type="button"
               onClick={() => onIndex(next)}
               aria-label="ถัดไป"
-              title="ถัดไป"
               className={`${ctl} absolute right-3 top-1/2 hidden -translate-y-1/2 bg-white/10 md:grid`}
             >
               <MarkRight className="h-6 w-6" />

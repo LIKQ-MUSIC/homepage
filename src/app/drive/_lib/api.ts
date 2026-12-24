@@ -29,12 +29,24 @@ export type Band = {
   set_minutes: number | null
 }
 
+/** Totals for the whole folder, whichever view was loaded. */
+export type Summary = {
+  count: number
+  bytes: number
+  starred: number
+  unsorted: number
+  bands: { id: string; count: number; bytes: number; cover_url: string | null }[]
+}
+
 export type Folder = {
   folder: { id: string; name: string }
   access: { role: Role; actor: string; is_owner: boolean }
   event: { id: string; name: string; event_date: string | null } | null
   bands: Band[]
+  /** Only the files of the view asked for. */
   files: DriveFile[]
+  /** Missing from older servers: work it out from files then. */
+  summary?: Summary
   trash_count: number
   trash_days: number
 }
@@ -57,7 +69,11 @@ export type Slots =
 const data = <T>(p: Promise<{ data: { data: T } }>) => p.then(r => r.data.data)
 
 export const driveApi = {
-  folder: (token: string) => data<Folder>(apiClient.get(`/drive/${token}`)),
+  /** band: a band id or slug, "all", "starred", "unsorted", or "none" for the counts only. */
+  folder: (token: string, band?: string) =>
+    data<Folder>(
+      apiClient.get(`/drive/${token}`, { params: band ? { band } : undefined })
+    ),
   trash: (token: string) =>
     data<{ files: DriveFile[]; trash_days: number }>(
       apiClient.get(`/drive/${token}/trash`)

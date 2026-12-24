@@ -7,7 +7,8 @@ import {
   filterFromParam,
   filterParam,
   groupActivity,
-  sections
+  sections,
+  summarize
 } from './group'
 
 const band = (id: string, stage_time: string): Band => ({
@@ -160,5 +161,19 @@ describe('band links and search', () => {
 
   it('orders bands by the time they played, untimed last', () => {
     expect(byStage(bands).map(b => b.id)).toEqual(['x3', 'x2', 'x1', 'x4'])
+  })
+})
+
+describe('summarize', () => {
+  it('counts the folder like the server does, a band that left counting as unsorted', () => {
+    const f = (id: string, band_id: string | null, starred = false) =>
+      ({ id, band_id, starred, size: 5, thumb_url: `t${id}` }) as DriveFile
+    const bands = [band('a', '13:00:00'), band('b', '14:00:00')]
+    const s = summarize([f('1', 'a'), f('2', 'a', true), f('3', 'a'), f('4', 'gone'), f('5', null)], bands)
+    expect(s).toMatchObject({ count: 5, bytes: 25, starred: 1, unsorted: 2 })
+    expect(s.bands).toEqual([
+      { id: 'a', count: 3, bytes: 15, cover_url: 't2' },
+      { id: 'b', count: 0, bytes: 0, cover_url: null }
+    ])
   })
 })

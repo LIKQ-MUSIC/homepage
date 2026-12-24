@@ -116,23 +116,63 @@ export type Job = {
   total: number
   part: number
   parts: number
-  status: 'running' | 'done' | 'error' | 'cancelled'
+  /** ZIP parts already saved: a retry carries on from the next one. */
+  saved: number
+  /** "ready": photos fetched for the share sheet, waiting for the tap that opens it. */
+  status: 'running' | 'ready' | 'done' | 'error' | 'cancelled'
+  how: 'zip' | 'photos'
 }
 
-/** One download at a time for the page: progress, cancel, and how it ended. */
+/** Phones that can hand photos to the share sheet, where "Save images" puts them in Photos. */
+export const canSaveToPhotos = () => {
+  try {
+    return (
+      typeof navigator !== 'undefined' &&
+      !!navigator.canShare?.({
+        files: [new File([''], 'a.jpg', { type: 'image/jpeg' })]
+      })
+    )
+  } catch {
+    return false
+  }
+}
+// The share sheet holds every photo in memory and gets slow past a few dozen.
+export const PHOTOS_MAX = 30
+
+export const platform = () => {
+  if (typeof navigator === 'undefined') return 'computer'
+  const ua = navigator.userAgent
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+    return 'iphone'
+  return /Android/.test(ua) ? 'android' : 'computer'
+}
+
+/** One download at a time for the page: progress, cancel, retry from the failed part, and how it ended. */
 export function useSave() {
   const [job, setJob] = useState<Job | null>(null)
   const ctl = useRef<AbortController | null>(null)
+  const ready = useRef<File[]>([])
 
-  const start = useCallback(async (title: string, zipName: string, list: Entry[]) => {
+  const begin = (title: string, list: Entry[], groups: number, how: Job['how'], from: number) => {
     ctl.current?.abort()
     const c = new AbortController()
     ctl.current = c
+    setJob({ title, done: 0, total: list.length, part: from + 1, parts: groups, saved: from, status: 'running', how })
+    return c
+  }
+  const failed = (e: unknown, c: AbortController) => {
+    const cancelled = (e as Error).name === 'AbortError' || c.signal.aborted
+    setJob(j => j && { ...j, status: cancelled ? 'cancelled' : 'error' })
+  }
+
+  const start = useCallback(async (title: string, zipName: string, list: Entry[], from = 0) => {
     const groups = oneFile() ? [list] : parts(list)
-    let done = 0
+    const c = begin(title, list, groups.length, 'zip', from)
+    // Photos in parts already saved count as done.
+    let done = groups.slice(0, from).reduce((n, g) => n + g.length, 0)
     const tick = (part: number) =>
-      setJob({ title, done, total: list.length, part, parts: groups.length, status: 'running' })
-    tick(1)
+      setJob(j => j && { ...j, done, part })
+    tick(from + 1)
     try {
       if (oneFile()) {
         const picker = (
@@ -148,10 +188,10 @@ export function useSave() {
         await downloadZip(inputs(list, c.signal, () => (done++, tick(1))))
           .body!.pipeTo(await handle.createWritable(), { signal: c.signal })
       } else {
-        for (const [i, g] of groups.entries()) {
+        for (let i = from; i < groups.length; i++) {
           tick(i + 1)
           const blob = await downloadZip(
-            inputs(g, c.signal, () => (done++, tick(i + 1)))
+            inputs(groups[i], c.signal, () => (done++, tick(i + 1)))
           ).blob()
           if (c.signal.aborted) throw new DOMException('cancelled', 'AbortError')
           saveBlob(
@@ -160,16 +200,47 @@ export function useSave() {
               ? `${zipName} (${i + 1} จาก ${groups.length}).zip`
               : `${zipName}.zip`
           )
+          setJob(j => j && { ...j, saved: i + 1 })
         }
       }
       setJob(j => j && { ...j, done: list.length, status: 'done' })
     } catch (e) {
-      const cancelled = (e as Error).name === 'AbortError' || c.signal.aborted
-      setJob(j => j && { ...j, status: cancelled ? 'cancelled' : 'error' })
+      failed(e, c)
+    }
+  }, [])
+
+  /** Fetch first, then wait for a tap: the share sheet only opens straight from one. */
+  const prepare = useCallback(async (title: string, list: Entry[]) => {
+    const c = begin(title, list, 1, 'photos', 0)
+    let done = 0
+    try {
+      const out: File[] = []
+      for await (const x of inputs(list, c.signal, () => setJob(j => j && { ...j, done: ++done }))) {
+        const blob = await x.input.blob()
+        out.push(new File([blob], x.name, { type: blob.type || 'image/jpeg', lastModified: x.lastModified.getTime() }))
+      }
+      ready.current = out
+      setJob(j => j && { ...j, done: list.length, status: 'ready' })
+    } catch (e) {
+      failed(e, c)
+    }
+  }, [])
+
+  const share = useCallback(async () => {
+    try {
+      await navigator.share({ files: ready.current })
+      ready.current = []
+      setJob(j => j && { ...j, status: 'done' })
+    } catch (e) {
+      // Closing the share sheet is not a failure: the photos stay ready for another try.
+      if ((e as Error).name !== 'AbortError') setJob(j => j && { ...j, status: 'error' })
     }
   }, [])
 
   const cancel = useCallback(() => ctl.current?.abort(), [])
-  const clear = useCallback(() => setJob(null), [])
-  return { job, start, cancel, clear }
+  const clear = useCallback(() => {
+    ready.current = []
+    setJob(null)
+  }, [])
+  return { job, start, prepare, share, cancel, clear }
 }

@@ -2,7 +2,7 @@
 jest.mock('client-zip', () => ({}))
 
 import type { DriveFile } from './api'
-import { ahead, entries, parts, totalBytes } from './save'
+import { entries, parts, pool, totalBytes } from './save'
 
 const f = (name: string, size: number, preview = true) =>
   ({
@@ -44,13 +44,35 @@ describe('parts', () => {
   })
 })
 
-describe('ahead', () => {
+describe('pool', () => {
   const list = (n: number, bytes: number) =>
     Array.from({ length: n }, (_, i) => ({ path: `${i}`, url: '', bytes, at: '' }))
-  it('fills the lanes, stays within the memory limit, and never stalls on a big file', () => {
-    expect(ahead(list(100, 1), 0, 1000)).toBe(32)
-    expect(ahead(list(100, 10), 0, 45)).toBe(4)
-    expect(ahead(list(3, 500), 1, 45)).toBe(1)
-    expect(ahead(list(3, 1), 2, 1000)).toBe(1)
+  const run = async (l: ReturnType<typeof list>, limit: number, ms = (_: number) => 1) => {
+    let now = 0
+    let most = 0
+    const order: string[] = []
+    const load = async (e: { path: string }) => {
+      most = Math.max(most, ++now)
+      await new Promise(r => setTimeout(r, ms(+e.path)))
+      now--
+    }
+    for await (const { entry } of pool(l, limit, load)) order.push(entry.path)
+    return { most, order }
+  }
+  it('fills the lanes, stays within the memory limit, and never stalls on a big file', async () => {
+    expect((await run(list(100, 1), 1000)).most).toBe(32)
+    expect((await run(list(20, 10), 45)).most).toBe(4)
+    expect(await run(list(3, 500), 45)).toEqual({ most: 1, order: ['0', '1', '2'] })
+  })
+  it('hands over what has landed while a slow file is still on its way, and loses none', async () => {
+    const { order } = await run(list(40, 1), 1000, i => (i === 0 ? 80 : 1))
+    expect(order[0]).not.toBe('0')
+    expect(new Set(order).size).toBe(40)
+  })
+  it('passes a failure on', async () => {
+    const all = async () => {
+      for await (const _ of pool(list(3, 1), 10, () => Promise.reject(new Error('500')))) void _
+    }
+    await expect(all()).rejects.toThrow('500')
   })
 })

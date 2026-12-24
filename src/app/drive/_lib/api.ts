@@ -41,6 +41,8 @@ export type Summary = {
 export type Folder = {
   folder: { id: string; name: string }
   access: { role: Role; actor: string; is_owner: boolean }
+  /** The link that only looks and downloads; null while the group link is off. */
+  view_token?: string | null
   event: { id: string; name: string; event_date: string | null } | null
   bands: Band[]
   /** Only the files of the view asked for. */

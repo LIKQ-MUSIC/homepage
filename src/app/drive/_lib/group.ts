@@ -1,4 +1,4 @@
-import type { Activity, Band, DriveFile } from './api'
+import type { Activity, Band, DriveFile, Summary } from './api'
 
 /** "owner" and "link" are stored as codes; people see words. */
 export const actorName = (actor: string) =>
@@ -123,4 +123,24 @@ export function groupActivity(rows: Activity[]): ActivityGroup[] {
     })
   }
   return out
+}
+
+/** The folder totals an older server leaves out, worked out from the files it sent (all of them). */
+export function summarize(files: DriveFile[], bands: Band[]): Summary {
+  const known = new Set(bands.map(b => b.id))
+  return {
+    count: files.length,
+    bytes: files.reduce((n, f) => n + f.size, 0),
+    starred: files.filter(f => f.starred).length,
+    unsorted: files.filter(f => !f.band_id || !known.has(f.band_id)).length,
+    bands: bands.map(b => {
+      const own = files.filter(f => f.band_id === b.id)
+      return {
+        id: b.id,
+        count: own.length,
+        bytes: own.reduce((n, f) => n + f.size, 0),
+        cover_url: own[Math.floor(own.length / 2)]?.thumb_url ?? null
+      }
+    })
+  }
 }

@@ -97,3 +97,11 @@ export const MarkLink = ({ className }: P) => (
     <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
   </svg>
 )
+
+export const MarkMore = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <circle cx="5.5" cy="12" r="1.25" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.25" fill="currentColor" />
+    <circle cx="18.5" cy="12" r="1.25" fill="currentColor" />
+  </svg>
+)

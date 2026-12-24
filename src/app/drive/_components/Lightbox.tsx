@@ -9,7 +9,7 @@ import {
 import { formatBytes, formatStamp } from '../../setlist/_lib/format'
 import type { Band, DriveFile } from '../_lib/api'
 import { actorName, bandLabel } from '../_lib/group'
-import { MarkFile, MarkLeft, MarkRight, MarkStar } from './marks'
+import { MarkFile, MarkLeft, MarkRight, MarkSelect, MarkStar } from './marks'
 
 const ctl =
   'grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-colors duration-300 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white'
@@ -24,6 +24,9 @@ export function Lightbox({
   index,
   bands,
   canEdit,
+  canDelete,
+  picked,
+  onPick,
   onIndex,
   onClose,
   onStar,
@@ -32,6 +35,10 @@ export function Lightbox({
   files: DriveFile[]
   index: number
   bands: Band[]
+  /** Owner links only: a band member is one tap from download, not from the trash. */
+  canDelete: boolean
+  picked: boolean
+  onPick: (id: string) => void
   canEdit: boolean
   onIndex: (i: number) => void
   onClose: () => void
@@ -81,7 +88,7 @@ export function Lightbox({
   const meta = [
     band && bandLabel(band),
     f.taken_at ? `ถ่าย ${formatStamp(f.taken_at, 'th')}` : null,
-    `อัปโดย ${actorName(f.uploaded_by)}`,
+    f.uploaded_by !== 'link' && `อัปโดย ${actorName(f.uploaded_by)}`,
     formatBytes(f.size)
   ].filter(Boolean)
 
@@ -124,6 +131,19 @@ export function Lightbox({
               <MarkStar filled={f.starred} className="h-5 w-5" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onPick(f.id)}
+            aria-pressed={picked}
+            aria-label={picked ? 'เอาออกจากที่เลือก' : 'เลือกรูปนี้'}
+            title={picked ? 'เอาออกจากที่เลือก' : 'เลือกรูปนี้'}
+            className={ctl}
+          >
+            <MarkSelect
+              className={`h-6 w-6 ${picked ? 'text-likq-navy' : ''}`}
+              checked={picked}
+            />
+          </button>
           <a
             href={f.download_url}
             aria-label="ดาวน์โหลด"
@@ -132,7 +152,7 @@ export function Lightbox({
           >
             <MarkDownload className="h-5 w-5" />
           </a>
-          {canEdit && (
+          {canDelete && (
             <button
               type="button"
               onClick={() => onDelete(f.id)}

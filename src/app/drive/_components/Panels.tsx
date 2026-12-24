@@ -24,7 +24,11 @@ export function Sheet({
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
+    // Keyboard users land back on what opened the sheet, not at the top of the page.
+    const opener =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (d && !d.open) d.showModal()
+    return () => opener?.focus({ preventScroll: true })
   }, [])
   return (
     <dialog
@@ -32,7 +36,7 @@ export function Sheet({
       onClose={onClose}
       onClick={e => e.target === e.currentTarget && e.currentTarget.close()}
       aria-label={title}
-      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-likq-obsidian shadow-[0_40px_90px_-30px_rgba(16,6,159,0.6)] backdrop:bg-likq-ink/50 animate-fade-in md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[28rem] md:rounded-l-[1.75rem] md:rounded-tr-none"
+      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-likq-obsidian shadow-[0_40px_90px_-30px_rgba(16,6,159,0.6)] backdrop:bg-likq-ink/50 animate-fade-in motion-reduce:animate-none md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[28rem] md:rounded-l-[1.75rem] md:rounded-tr-none"
     >
       <div className="flex h-full max-h-[inherit] flex-col">
         <div className="flex items-center gap-2 py-3 pl-6 pr-3">

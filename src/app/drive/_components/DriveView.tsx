@@ -29,11 +29,13 @@ import {
   byStage,
   filterFromParam,
   filterParam,
+  findBand,
   sections,
+  summarize,
   type Filter,
   type Section
 } from '../_lib/group'
-import { useSave } from '../_lib/save'
+import { useSave, type Size } from '../_lib/save'
 import { useUploads } from '../_lib/uploads'
 import { BandFinder, BandSheet, DownloadSheet, SaveStatus } from './Finder'
 import { Lightbox } from './Lightbox'
@@ -43,44 +45,71 @@ import {
   MarkFile,
   MarkHistory,
   MarkLink,
+  MarkMore,
   MarkMove,
   MarkSelect,
   MarkStar
 } from './marks'
-import { ActivityPanel, TrashPanel } from './Panels'
+import { ActivityPanel, Sheet, TrashPanel } from './Panels'
 import { UploadTray } from './UploadTray'
 
 type Toast = { text: string; undo?: () => void }
+
+// Capture times read as the venue's clock, wherever the phone is.
+const clock = new Intl.DateTimeFormat('th-TH', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Bangkok'
+})
 
 const pill = `inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-bold transition-colors duration-300 ${focusRing}`
 
 /** The one page every Drive link opens: the folder, sorted by band when it follows an event. */
 export function DriveView({ token }: { token: string }) {
   const qc = useQueryClient()
-  const key = useMemo(() => ['drive', token], [token])
+  // The URL holds the view: a band link opens on that band, and back steps out of a photo or a band.
+  const params = useSearchParams()
+  const bandParam = params.get('band')
+  const viewing = params.get('p')
+  // No band in the URL: the band list only, which needs counts and covers, not 5,000 signed files.
+  const view = bandParam ?? 'none'
+  const every = useMemo(() => ['drive', token, 'view'], [token])
+  const key = useMemo(() => [...every, view], [every, view])
   const query = useQuery({
     queryKey: key,
-    queryFn: () => driveApi.folder(token),
+    queryFn: () => driveApi.folder(token, view),
     retry: (n, e) => !isNotFound(e) && n < 2,
-    // Picks up other people's uploads; signed links live at least an hour, the folder is over a megabyte.
-    refetchInterval: 10 * 60_000
+    // Picks up other people's uploads; signed links live at least an hour.
+    refetchInterval: 10 * 60_000,
+    // Switching band keeps the header and band list on screen while that band's files arrive.
+    placeholderData: prev => prev && { ...prev, files: [] }
   })
   const data = query.data
+  const switching = query.isPlaceholderData
 
   const setFolder = useCallback(
     (fn: (d: Folder) => Folder) =>
       qc.setQueryData<Folder>(key, d => (d ? fn(d) : d)),
     [qc, key]
   )
-  const uploads = useUploads(token, f =>
+  // Counts and covers on the band list come from the server: refresh every view once uploads settle.
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const uploads = useUploads(token, f => {
     setFolder(d =>
       d.files.some(x => x.id === f.id) ? d : { ...d, files: [...d.files, f] }
     )
-  )
+    clearTimeout(settle.current)
+    settle.current = setTimeout(
+      () => qc.invalidateQueries({ queryKey: every }),
+      5000
+    )
+  })
 
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [panel, setPanel] = useState<'trash' | 'activity' | null>(null)
+  const [panel, setPanel] = useState<'trash' | 'activity' | 'tools' | null>(
+    null
+  )
   const [moveOpen, setMoveOpen] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -89,21 +118,38 @@ export function DriveView({ token }: { token: string }) {
     title: string
     zip: string
     files: DriveFile[]
+    size: Size | null
   } | null>(null)
   const save = useSave()
   // What the running download was started from, to reopen its sheet from the status pill.
   const saving = useRef<typeof saveFor>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
 
   const canEdit = data?.access.role === 'edit'
   const files = useMemo(() => data?.files ?? [], [data?.files])
   const bands = useMemo(() => byStage(data?.bands ?? []), [data?.bands])
   const hasEvent = !!data?.event
-  // The URL holds the view: a band link opens on that band, and back steps out of a photo or a band.
-  const params = useSearchParams()
-  const filter = filterFromParam(params.get('band'), bands)
-  const viewing = params.get('p')
+  const summary = useMemo(
+    () => data?.summary ?? summarize(data?.files ?? [], data?.bands ?? []),
+    [data]
+  )
+  const stats = useMemo(
+    () =>
+      new Map(
+        summary.bands.map(b => [b.id, { count: b.count, cover: b.cover_url }])
+      ),
+    [summary]
+  )
+  const missing =
+    !!bandParam &&
+    !['all', 'starred', 'unsorted'].includes(bandParam) &&
+    bands.length > 0 &&
+    !findBand(bands, bandParam)
+  const home = (!bandParam && bands.length > 0) || missing
+  const filter = filterFromParam(bandParam, bands)
+
   const pushed = useRef(false)
   const nav = useCallback((next: Record<string, string | null>, push: boolean) => {
     const q = new URLSearchParams(window.location.search)
@@ -120,10 +166,31 @@ export function DriveView({ token }: { token: string }) {
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
-  const setFilter = (f: Filter) => {
-    nav({ band: filterParam(f, bands), p: null }, true)
+  const go = (band: string | null) => {
+    nav({ band, p: null, save: null }, true)
     window.scrollTo({ top: 0 })
+    moved.current = true
   }
+  // The tapped button is gone after a band change; focus starts again at the new heading.
+  const moved = useRef(false)
+  useEffect(() => {
+    if (!moved.current) return
+    moved.current = false
+    titleRef.current?.focus({ preventScroll: true })
+  }, [bandParam])
+  const setFilter = (f: Filter) => go(filterParam(f, bands) ?? 'all')
+  const goHome = () => go(null)
+
+  // Back from a photo lands on that photo in the grid, even after swiping through 40 more.
+  const [returnTo, setReturnTo] = useState<string | null>(null)
+  const lastSeen = useRef<string | null>(null)
+  useEffect(() => {
+    if (viewing) lastSeen.current = viewing
+    else if (lastSeen.current) {
+      setReturnTo(lastSeen.current)
+      lastSeen.current = null
+    }
+  }, [viewing])
   const openPhoto = useCallback(
     (id: string) => {
       pushed.current = true
@@ -141,11 +208,6 @@ export function DriveView({ token }: { token: string }) {
     id ? nav({ p: id }, false) : closePhoto()
 
   const shown = applyFilter(files, filter)
-  const counts = useMemo(() => {
-    const m = new Map<string | null, number>()
-    for (const f of files) m.set(f.band_id, (m.get(f.band_id) ?? 0) + 1)
-    return m
-  }, [files])
   const unit = files.every(f => f.content_type.startsWith('image/'))
     ? 'รูป'
     : 'ไฟล์'
@@ -156,10 +218,27 @@ export function DriveView({ token }: { token: string }) {
       ? 'ติดดาว'
       : filter === 'unsorted'
         ? 'ไม่ตรงวง'
-        : (current?.name ?? '')
+        : filter === 'all'
+          ? hasEvent
+            ? 'รูปทุกวง'
+            : data?.folder.name ?? ''
+          : (current?.name ?? '')
   const groups = hasEvent && filter === 'all' ? sections(shown, bands) : null
   // The order the lightbox steps through: exactly what is on screen.
   const ordered = groups ? groups.flatMap(g => g.files) : shown
+
+  // Opened from LINE's "เปิดใน Safari": the sheet comes back with the size already picked.
+  const resumed = useRef(false)
+  useEffect(() => {
+    const size = params.get('save')
+    if (resumed.current || home || switching || !shown.length) return
+    if (size !== 'social' && size !== 'original') return
+    resumed.current = true
+    nav({ save: null }, false)
+    askSave(filterTitle, shown, size)
+    // Runs once, when the band's files first arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home, switching, shown.length])
 
   useEffect(() => {
     if (!toast) return
@@ -203,9 +282,12 @@ export function DriveView({ token }: { token: string }) {
     }
   }, [canEdit, uploads, bands])
 
+  const trashKey = ['drive', token, 'trash']
+  // Every view caches its own files, and each carries the folder's counts.
+  const refresh = () => qc.invalidateQueries({ queryKey: every })
   const fail = () => {
     setToast({ text: 'บันทึกไม่สำเร็จ ลองอีกครั้ง' })
-    qc.invalidateQueries({ queryKey: key })
+    refresh()
   }
 
   const star = (ids: string[], starred: boolean) => {
@@ -213,7 +295,7 @@ export function DriveView({ token }: { token: string }) {
       ...d,
       files: d.files.map(f => (ids.includes(f.id) ? { ...f, starred } : f))
     }))
-    driveApi.update(token, { ids, starred }).catch(fail)
+    driveApi.update(token, { ids, starred }).then(refresh, fail)
   }
 
   const move = (ids: string[], band_id: string | null) => {
@@ -221,7 +303,7 @@ export function DriveView({ token }: { token: string }) {
       ...d,
       files: d.files.map(f => (ids.includes(f.id) ? { ...f, band_id } : f))
     }))
-    driveApi.update(token, { ids, band_id }).catch(fail)
+    driveApi.update(token, { ids, band_id }).then(refresh, fail)
     const b = bands.find(x => x.id === band_id)
     setToast({
       text: `ย้าย ${ids.length} ไฟล์ไป${b ? ` ${b.name}` : 'ที่ไม่ตรงวง'}`
@@ -232,8 +314,8 @@ export function DriveView({ token }: { token: string }) {
     driveApi
       .restore(token, ids)
       .then(() => {
-        qc.invalidateQueries({ queryKey: key })
-        qc.invalidateQueries({ queryKey: [...key, 'trash'] })
+        refresh()
+        qc.invalidateQueries({ queryKey: trashKey })
         setToast({ text: `กู้คืน ${ids.length} ไฟล์แล้ว` })
       })
       .catch(fail)
@@ -247,7 +329,8 @@ export function DriveView({ token }: { token: string }) {
     driveApi
       .remove(token, ids)
       .then(() => {
-        qc.invalidateQueries({ queryKey: [...key, 'trash'] })
+        refresh()
+        qc.invalidateQueries({ queryKey: trashKey })
         setToast({
           text: `ย้าย ${ids.length} ไฟล์ไปถังขยะ`,
           undo: () => restore(ids)
@@ -256,25 +339,30 @@ export function DriveView({ token }: { token: string }) {
       .catch(fail)
   }
 
-  const toggle = (id: string) =>
-    setSelected(s => {
-      const next = new Set(s)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const toggle = useCallback(
+    (id: string) =>
+      setSelected(s => {
+        const next = new Set(s)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      }),
+    []
+  )
   const stopSelecting = () => {
     setSelecting(false)
     setSelected(new Set())
     setMoveOpen(false)
   }
 
-  const askSave = (title: string, list: DriveFile[]) =>
+  function askSave(title: string, list: DriveFile[], size: Size | null = null) {
     setSaveFor({
       title,
       zip: clean(`${data?.folder.name ?? 'Drive'} ${title}`),
-      files: list
+      files: list,
+      size
     })
+  }
 
   const copyLink = () => {
     const u = new URL(window.location.href)
@@ -311,22 +399,22 @@ export function DriveView({ token }: { token: string }) {
     )
   }
 
-  const totalBytes = files.reduce((n, f) => n + f.size, 0)
   const shownBytes = shown.reduce((n, f) => n + f.size, 0)
-  const starredCount = files.filter(f => f.starred).length
-  const unsortedCount = files.filter(f => !f.band_id).length
   const viewIndex = viewing ? ordered.findIndex(f => f.id === viewing) : -1
   const selectedIds = [...selected].filter(id => files.some(f => f.id === id))
   const finder = {
     bands,
-    counts,
-    starred: starredCount,
-    unsorted: hasEvent ? unsortedCount : 0,
-    current: filter,
+    stats,
+    starred: summary.starred,
+    unsorted: hasEvent ? summary.unsorted : 0,
+    current: home ? null : filter,
     unit,
     onPick: setFilter
   }
   const ghost = `${pill} text-white ring-1 ring-inset ring-white/45 hover:bg-white/10 focus-visible:outline-white`
+  const touch =
+    typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const canSaveShown = !home && shown.length > 0 && !(filter === 'all' && touch)
 
   return (
     <div className={selecting ? 'pb-40' : 'pb-24'}>
@@ -344,66 +432,57 @@ export function DriveView({ token }: { token: string }) {
                   .join(' · ')}
               </p>
             )}
-            {filter === 'all' ? (
+            {home ? (
               <>
-                <h1 className="mt-2 break-words font-nunito text-3xl font-light sm:text-4xl leading-[1.14] tracking-[-0.01em] [text-wrap:balance]">
+                <h1
+                  ref={titleRef}
+                  tabIndex={-1}
+                  className="mt-2 break-words font-nunito text-3xl font-light leading-[1.14] tracking-[-0.01em] outline-none sm:text-4xl [text-wrap:balance]"
+                >
                   {data.folder.name}
                 </h1>
                 <p className="mt-2 text-sm tabular-nums text-white/90">
                   {[
-                    `${files.length.toLocaleString()} ${unit}`,
-                    files.length > 0 && formatBytes(totalBytes),
+                    `${summary.count.toLocaleString()} ${unit}`,
+                    `${summary.bands.filter(b => b.count > 0).length} วง`,
                     data.access.actor.includes('@') &&
                       `เข้าในชื่อ ${data.access.actor}`
                   ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
-                {canEdit && (
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => inputRef.current?.click()}
-                      className={ghost}
-                    >
-                      <MarkUpload className="h-4 w-4" />
-                      อัปโหลดไฟล์
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => folderRef.current?.click()}
-                      className={ghost}
-                    >
-                      <MarkUpload className="h-4 w-4" />
-                      อัปโหลดโฟลเดอร์
-                    </button>
-                  </div>
-                )}
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={() => setFilter('all')}
-                  className={`${pill} -ml-3 mt-1 px-3 text-white/90 hover:bg-white/10 focus-visible:outline-white`}
+                {bands.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={goHome}
+                    className={`${pill} -ml-3 mt-1 px-3 text-white/90 hover:bg-white/10 focus-visible:outline-white`}
+                  >
+                    <MarkBack className="h-4 w-4" />
+                    รายชื่อวง
+                  </button>
+                )}
+                <h1
+                  ref={titleRef}
+                  tabIndex={-1}
+                  className="mt-1 break-words font-nunito text-4xl font-light leading-[1.1] tracking-[-0.01em] outline-none sm:text-5xl [text-wrap:balance]"
                 >
-                  <MarkBack className="h-4 w-4" />
-                  ทุกวง
-                </button>
-                <h1 className="mt-1 break-words font-nunito text-4xl font-light leading-[1.1] tracking-[-0.01em] sm:text-5xl [text-wrap:balance]">
                   {filterTitle}
                 </h1>
                 <p className="mt-2 text-sm tabular-nums text-white/90">
                   {[
                     current?.stage_time &&
                       `ขึ้นเล่น ${current.stage_time.slice(0, 5)}`,
-                    `${shown.length.toLocaleString()} ${unit}`,
-                    shown.length > 0 && formatBytes(shownBytes)
+                    switching
+                      ? 'กำลังโหลดรายการรูป'
+                      : `${shown.length.toLocaleString()} ${unit}`
                   ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
-                {shown.length > 0 && (
+                {canSaveShown && !switching && (
                   <div className="mt-5 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
@@ -411,7 +490,11 @@ export function DriveView({ token }: { token: string }) {
                       className={`${pill} min-h-12 bg-white px-6 text-base text-likq-ink hover:-translate-y-0.5 focus-visible:outline-white`}
                     >
                       <MarkDownload className="h-5 w-5" />
-                      {current ? 'ดาวน์โหลดรูปวงนี้' : 'ดาวน์โหลดกลุ่มนี้'}
+                      {current
+                        ? 'ดาวน์โหลดรูปวงนี้'
+                        : filter === 'all'
+                          ? `ดาวน์โหลดทุกวง · ${formatBytes(shownBytes)}`
+                          : 'ดาวน์โหลดกลุ่มนี้'}
                     </button>
                     {current && (
                       <button type="button" onClick={copyLink} className={ghost}>
@@ -462,60 +545,63 @@ export function DriveView({ token }: { token: string }) {
       {data && (
         <div className="sticky top-0 z-20 bg-likq-paper/95 shadow-[0_10px_30px_-24px_rgba(16,6,159,0.9)] backdrop-blur supports-[backdrop-filter]:bg-likq-paper/85">
           <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-3 py-2 md:px-8">
-            {hasEvent && bands.length > 0 ? (
+            {bands.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setBandSheet(true)}
                 aria-haspopup="dialog"
                 className={`inline-flex min-h-11 min-w-0 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-likq-ink ring-1 ring-inset ring-likq-ink/15 transition-colors duration-300 hover:bg-likq-lavender-pale ${focusRing}`}
               >
-                <span className="truncate">
-                  {filter === 'all' ? 'เลือกวง' : filterTitle}
-                </span>
+                <span className="truncate">{home ? 'เลือกวง' : filterTitle}</span>
                 <MarkChevron className="h-4 w-4 shrink-0" />
               </button>
             ) : (
               <span className="truncate px-2 text-sm font-bold text-likq-ink">
-                {filter === 'all' ? `${files.length.toLocaleString()} ${unit}` : filterTitle}
+                {`${summary.count.toLocaleString()} ${unit}`}
               </span>
             )}
             <span className="flex-1" />
             <div className="flex shrink-0 items-center gap-1">
-              {canEdit && files.length > 0 && (
-                <ToolButton
-                  label={selecting ? 'เลิกเลือก' : 'เลือก'}
-                  pressed={selecting}
+              {!home && shown.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={selecting}
                   onClick={() =>
                     selecting ? stopSelecting() : setSelecting(true)
                   }
+                  className={`${pill} px-3 ${selecting ? 'bg-likq-ink text-white' : 'text-likq-ink hover:bg-likq-lavender-pale'}`}
                 >
                   {selecting ? (
-                    <MarkClose className="h-5 w-5" />
+                    <MarkClose className="h-4 w-4" />
                   ) : (
-                    <MarkSelect className="h-5 w-5" />
+                    <MarkSelect className="h-4 w-4" />
                   )}
-                </ToolButton>
+                  {selecting ? 'เลิก' : 'เลือก'}
+                  <span className="hidden sm:inline">
+                    {selecting ? 'เลือก' : 'รูป'}
+                  </span>
+                </button>
+              )}
+              {canSaveShown && !selecting && !switching && (
+                <button
+                  type="button"
+                  onClick={() => askSave(filterTitle, shown)}
+                  aria-label={`ดาวน์โหลด ${filterTitle}`}
+                  className={`${pill} bg-likq-ink px-3.5 text-white hover:bg-likq-navy-deep`}
+                >
+                  <MarkDownload className="h-4 w-4" />
+                  {/* Short on a phone so the band name in the chip still fits. */}
+                  <span className="sm:hidden">โหลด</span>
+                  <span className="hidden sm:inline">ดาวน์โหลด</span>
+                </button>
               )}
               {canEdit && (
-                <>
-                  <ToolButton
-                    label={`ถังขยะ${data.trash_count ? ` (${data.trash_count})` : ''}`}
-                    onClick={() => setPanel('trash')}
-                  >
-                    <MarkBin className="h-5 w-5" />
-                    {data.trash_count > 0 && (
-                      <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-likq-ink px-1 text-xs font-bold tabular-nums text-white ring-2 ring-likq-paper">
-                        {data.trash_count}
-                      </span>
-                    )}
-                  </ToolButton>
-                  <ToolButton
-                    label="ประวัติ"
-                    onClick={() => setPanel('activity')}
-                  >
-                    <MarkHistory className="h-5 w-5" />
-                  </ToolButton>
-                </>
+                <ToolButton
+                  label={`เครื่องมือช่างภาพ${data.trash_count ? ` (ถังขยะ ${data.trash_count})` : ''}`}
+                  onClick={() => setPanel('tools')}
+                >
+                  <MarkMore className="h-5 w-5" />
+                </ToolButton>
               )}
             </div>
           </div>
@@ -524,141 +610,135 @@ export function DriveView({ token }: { token: string }) {
 
       <main className="mx-auto w-full max-w-5xl px-3 pt-4 md:px-8 md:pt-6">
         {!data ? (
-          <Grid>
-            {Array.from({ length: 12 }, (_, i) => (
-              <li
-                key={i}
-                className="aspect-square animate-pulse rounded-[10px] bg-likq-lavender-pale motion-reduce:animate-none"
-              />
-            ))}
-          </Grid>
-        ) : files.length === 0 ? (
-          <Empty canEdit={canEdit} onPick={() => inputRef.current?.click()} />
-        ) : (
+          <Skeleton />
+        ) : home ? (
           <>
-            {filter === 'all' && hasEvent && bands.length > 0 && (
-              <section aria-labelledby="find-band" className="px-1 pb-8 pt-2">
-                <h2
-                  id="find-band"
-                  className="text-xl font-bold leading-snug text-likq-ink"
-                >
-                  หารูปวงของคุณ
-                </h2>
-                <p className="mb-4 mt-1 text-sm leading-relaxed">
-                  แตะชื่อวงเพื่อดูและดาวน์โหลดเฉพาะรูปของวงนั้น
-                </p>
-                <BandFinder {...finder} />
-                <p className="mt-4 max-w-prose text-sm leading-relaxed">
-                  รูปจัดเข้าวงตามเวลาที่ถ่ายเทียบกับเวลาขึ้นเล่นจริง
-                  {unsortedCount > 0 &&
-                    ' ถ้าไม่เจอรูปของคุณ ลองดูใน ไม่ตรงวง'}
-                </p>
-              </section>
+            {missing && (
+              <p
+                role="status"
+                className="mx-1 mb-5 rounded-2xl bg-likq-lavender-pale px-4 py-3 text-sm leading-relaxed text-likq-ink"
+              >
+                ไม่เจอวงที่ชื่อ “{bandParam}” ในงานนี้ เลือกวงจากรายชื่อด้านล่างได้เลย
+              </p>
             )}
-            {filter === 'all' && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-likq-ink/10 px-1 pt-6">
-                <h2 className="text-lg font-bold text-likq-ink">
-                  {hasEvent ? 'รูปทุกวง' : 'ไฟล์ทั้งหมด'}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => askSave('ทั้งหมด', files)}
-                  className={`${pill} px-3 text-likq-navy hover:bg-likq-lavender-pale`}
-                >
-                  <MarkDownload className="h-4 w-4" />
-                  ดาวน์โหลดทั้งหมด · {formatBytes(totalBytes)}
-                </button>
-              </div>
+            <section aria-labelledby="find-band" className="px-1 pb-8 pt-2">
+              <h2
+                id="find-band"
+                className="text-xl font-bold leading-snug text-likq-ink"
+              >
+                หารูปวงของคุณ
+              </h2>
+              <p className="mb-4 mt-1 text-sm leading-relaxed">
+                แตะชื่อวงเพื่อดูและดาวน์โหลดเฉพาะรูปของวงนั้น
+              </p>
+              <BandFinder {...finder} />
+              <p className="mt-4 max-w-prose text-sm leading-relaxed">
+                รูปจัดเข้าวงตามเวลาที่ถ่ายเทียบกับเวลาขึ้นเล่นจริง
+                {summary.unsorted > 0 && ' ถ้าไม่เจอรูปของคุณ ลองดูใน ไม่ตรงวง'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                className={`${pill} -ml-3 mt-4 px-3 text-likq-navy hover:bg-likq-lavender-pale`}
+              >
+                ดูรูปทุกวงต่อกัน · {summary.count.toLocaleString()} {unit}
+              </button>
+            </section>
+          </>
+        ) : switching ? (
+          <Skeleton />
+        ) : summary.count === 0 ? (
+          <Empty canEdit={canEdit} onPick={() => inputRef.current?.click()} />
+        ) : shown.length === 0 ? (
+          <div className="py-16 text-center">
+            <p>ยังไม่มี{unit}ในกลุ่มนี้</p>
+            {current && summary.unsorted > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilter('unsorted')}
+                className={`${pill} mt-4 text-likq-ink ring-1 ring-inset ring-likq-ink/20 hover:bg-likq-lavender-pale`}
+              >
+                ดูใน ไม่ตรงวง
+              </button>
             )}
-            {shown.length === 0 ? (
-              <div className="py-16 text-center">
-                <p>ยังไม่มี{unit}ในกลุ่มนี้</p>
-                {current && unsortedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilter('unsorted')}
-                    className={`${pill} mt-4 text-likq-ink ring-1 ring-inset ring-likq-ink/20 hover:bg-likq-lavender-pale`}
-                  >
-                    ดูใน ไม่ตรงวง
-                  </button>
-                )}
-              </div>
-            ) : (
-              <VirtualTiles
-                groups={groups ?? [{ key: 'all', band: null, files: shown }]}
-                head={
-                  groups &&
-                  (g => (
-                    <div className="mb-3 flex items-end justify-between gap-3 px-1">
-                      <div className="min-w-0">
-                        <h2 className="text-lg font-bold leading-snug text-likq-ink">
-                          {g.band ? (
-                            <button
-                              type="button"
-                              onClick={() => setFilter({ band: g.band!.id })}
-                              className={`rounded-md text-left underline-offset-4 hover:underline ${focusRing}`}
-                            >
-                              {g.band.name}
-                            </button>
-                          ) : (
-                            'ไม่ตรงวง'
-                          )}
-                        </h2>
-                        <p className="text-sm tabular-nums">
-                          {[
-                            g.band?.stage_time?.slice(0, 5),
-                            `${g.files.length.toLocaleString()} ${unit}`
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          {!g.band &&
-                            ' · เวลาถ่ายไม่ตรงช่วงเล่นของวงไหน หรือไฟล์ไม่มีเวลาถ่าย'}
-                        </p>
-                      </div>
-                      <span className="flex shrink-0 gap-1">
-                        {selecting && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelected(
-                                s => new Set([...s, ...g.files.map(f => f.id)])
-                              )
-                            }
-                            className={`${pill} px-3 text-likq-navy hover:bg-likq-lavender-pale`}
-                          >
-                            เลือกทั้งกลุ่ม
-                          </button>
-                        )}
+          </div>
+        ) : (
+          <VirtualTiles
+            groups={groups ?? [{ key: 'all', band: null, files: shown }]}
+            focusId={returnTo}
+            head={
+              groups &&
+              (g => (
+                <div className="mb-3 flex items-end justify-between gap-3 px-1">
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-bold leading-snug text-likq-ink">
+                      {g.band ? (
                         <button
                           type="button"
-                          aria-label={`ดาวน์โหลด ${g.band ? g.band.name : 'ไม่ตรงวง'}`}
-                          onClick={() =>
-                            askSave(g.band ? g.band.name : 'ไม่ตรงวง', g.files)
-                          }
-                          className={`${pill} px-3 text-likq-navy hover:bg-likq-lavender-pale`}
+                          onClick={() => setFilter({ band: g.band!.id })}
+                          className={`inline-flex min-h-11 items-center rounded-md text-left underline-offset-4 hover:underline ${focusRing}`}
                         >
-                          <MarkDownload className="h-4 w-4" />
-                          ดาวน์โหลด
+                          {g.band.name}
                         </button>
-                      </span>
-                    </div>
-                  ))
-                }
-                selecting={selecting}
-                selected={selected}
-                canEdit={canEdit}
-                onToggle={toggle}
-                onOpen={openPhoto}
-                onStar={star}
-              />
-            )}
-          </>
+                      ) : (
+                        'ไม่ตรงวง'
+                      )}
+                    </h2>
+                    <p className="text-sm tabular-nums">
+                      {[
+                        g.band?.stage_time?.slice(0, 5),
+                        `${g.files.length.toLocaleString()} ${unit}`
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      {!g.band &&
+                        ' · เวลาถ่ายไม่ตรงช่วงเล่นของวงไหน หรือไฟล์ไม่มีเวลาถ่าย'}
+                    </p>
+                  </div>
+                  <span className="flex shrink-0 gap-1">
+                    {selecting && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelected(
+                            s => new Set([...s, ...g.files.map(f => f.id)])
+                          )
+                        }
+                        className={`${pill} px-3 text-likq-navy hover:bg-likq-lavender-pale`}
+                      >
+                        เลือกทั้งกลุ่ม
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`ดาวน์โหลด ${g.band ? g.band.name : 'ไม่ตรงวง'}`}
+                      onClick={() =>
+                        askSave(g.band ? g.band.name : 'ไม่ตรงวง', g.files)
+                      }
+                      className={`${pill} px-3 text-likq-navy hover:bg-likq-lavender-pale`}
+                    >
+                      <MarkDownload className="h-4 w-4" />
+                      ดาวน์โหลด
+                    </button>
+                  </span>
+                </div>
+              ))
+            }
+            selecting={selecting}
+            selected={selected}
+            canEdit={canEdit}
+            onToggle={toggle}
+            onOpen={openPhoto}
+            onStar={star}
+          />
         )}
       </main>
 
       {selecting && (
         <SelectionBar
           count={selectedIds.length}
+          unit={unit}
+          canEdit={canEdit}
           hasEvent={hasEvent}
           moveOpen={moveOpen}
           setMoveOpen={setMoveOpen}
@@ -699,6 +779,12 @@ export function DriveView({ token }: { token: string }) {
           index={viewIndex}
           bands={bands}
           canEdit={canEdit}
+          canDelete={data.access.is_owner}
+          picked={!!viewing && selected.has(viewing)}
+          onPick={id => {
+            setSelecting(true)
+            toggle(id)
+          }}
           onIndex={i => setViewing(ordered[i]?.id ?? null)}
           onClose={closePhoto}
           onStar={star}
@@ -720,10 +806,16 @@ export function DriveView({ token }: { token: string }) {
           files={saveFor.files}
           unit={unit}
           job={save.job}
-          onStart={list => {
+          initialSize={saveFor.size}
+          onStart={(list, from) => {
             saving.current = saveFor
-            save.start(saveFor.title, saveFor.zip, list)
+            save.start(saveFor.title, saveFor.zip, list, from)
           }}
+          onPrepare={list => {
+            saving.current = saveFor
+            save.prepare(saveFor.title, list)
+          }}
+          onShare={save.share}
           onCancel={save.cancel}
           onClose={() => setSaveFor(null)}
         />
@@ -738,6 +830,53 @@ export function DriveView({ token }: { token: string }) {
           onCancel={save.cancel}
           onClear={save.clear}
         />
+      )}
+
+      {panel === 'tools' && data && (
+        <Sheet title="เครื่องมือช่างภาพ" onClose={() => setPanel(null)}>
+          <p className="text-sm leading-relaxed">
+            สำหรับคนถ่ายรูปและผู้จัดงาน คนในวงดูและดาวน์โหลดได้โดยไม่ต้องใช้เมนูนี้
+          </p>
+          <ul className="mt-4 grid gap-2">
+            {[
+              {
+                label: 'อัปโหลดไฟล์',
+                icon: <MarkUpload className="h-5 w-5" />,
+                run: () => inputRef.current?.click()
+              },
+              {
+                label: 'อัปโหลดโฟลเดอร์ (ตั้งชื่อโฟลเดอร์ตามวง)',
+                icon: <MarkUpload className="h-5 w-5" />,
+                run: () => folderRef.current?.click()
+              },
+              {
+                label: `ถังขยะ${data.trash_count ? ` · ${data.trash_count.toLocaleString()} ไฟล์` : ''}`,
+                icon: <MarkBin className="h-5 w-5" />,
+                run: () => setPanel('trash')
+              },
+              {
+                label: 'ประวัติการแก้ไข',
+                icon: <MarkHistory className="h-5 w-5" />,
+                run: () => setPanel('activity')
+              }
+            ].map(x => (
+              <li key={x.label}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    x.run()
+                    if (!x.label.startsWith('ถังขยะ') && !x.label.startsWith('ประวัติ'))
+                      setPanel(null)
+                  }}
+                  className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left font-bold text-likq-ink ring-1 ring-inset ring-likq-ink/15 transition-colors duration-300 hover:bg-likq-lavender-pale ${focusRing}`}
+                >
+                  {x.icon}
+                  {x.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       )}
 
       {panel === 'trash' && data && (
@@ -772,7 +911,7 @@ export function DriveView({ token }: { token: string }) {
       >
         {toast && (
           <div
-            className={`pointer-events-auto flex items-center gap-3 rounded-full bg-likq-obsidian py-2 pl-5 pr-2 text-sm text-white shadow-[0_10px_30px_-18px_rgba(16,6,159,0.9)] animate-fade-in ${selecting ? 'mb-24' : ''}`}
+            className={`pointer-events-auto flex items-center gap-3 rounded-full bg-likq-obsidian py-2 pl-5 pr-2 text-sm text-white shadow-[0_10px_30px_-18px_rgba(16,6,159,0.9)] animate-fade-in motion-reduce:animate-none ${selecting ? 'mb-24' : ''}`}
           >
             <span>{toast.text}</span>
             {toast.undo ? (
@@ -782,7 +921,7 @@ export function DriveView({ token }: { token: string }) {
                   toast.undo?.()
                   setToast(null)
                 }}
-                className="min-h-9 rounded-full px-3 font-bold text-likq-beam6 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                className="min-h-11 rounded-full px-3 font-bold text-likq-beam6 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               >
                 เลิกทำ
               </button>
@@ -793,6 +932,19 @@ export function DriveView({ token }: { token: string }) {
         )}
       </div>
     </div>
+  )
+}
+
+function Skeleton() {
+  return (
+    <Grid>
+      {Array.from({ length: 12 }, (_, i) => (
+        <li
+          key={i}
+          className="aspect-square animate-pulse rounded-[10px] bg-likq-lavender-pale motion-reduce:animate-none"
+        />
+      ))}
+    </Grid>
   )
 }
 
@@ -841,6 +993,7 @@ type Row = { key: string; head?: Section; files?: DriveFile[] }
  */
 function VirtualTiles({
   groups,
+  focusId,
   head,
   selecting,
   selected,
@@ -850,6 +1003,8 @@ function VirtualTiles({
   onStar
 }: {
   groups: Section[]
+  /** Scrolled into view when it changes: the photo the lightbox closed on. */
+  focusId: string | null
   head: ((g: Section) => React.ReactNode) | null
   selecting: boolean
   selected: Set<string>
@@ -907,6 +1062,13 @@ function VirtualTiles({
     scrollMargin: box.top
   })
   useEffect(() => v.measure(), [v, box.width, box.cols])
+  useEffect(() => {
+    if (!focusId) return
+    const i = rows.findIndex(r => r.files?.some(f => f.id === focusId))
+    if (i >= 0) v.scrollToIndex(i, { align: 'center' })
+    // Only when the photo changes, not on every resize.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId])
 
   return (
     <div ref={ref} className="relative" style={{ height: v.getTotalSize() }}>
@@ -979,7 +1141,13 @@ const Tile = React.memo(function Tile({
         type="button"
         onClick={() => (selecting ? onToggle(f.id) : onOpen(f.id))}
         aria-pressed={selecting ? checked : undefined}
-        aria-label={`${f.name}${f.starred ? ' ติดดาว' : ''}`}
+        aria-label={[
+          f.taken_at && `ถ่าย ${clock.format(new Date(f.taken_at))}`,
+          f.name,
+          f.starred && 'ติดดาว'
+        ]
+          .filter(Boolean)
+          .join(' ')}
         className={`block h-full w-full overflow-hidden rounded-[10px] bg-likq-lavender-pale transition-[transform,box-shadow] duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-likq-ink ${
           checked
             ? 'scale-[0.92] ring-2 ring-likq-ink ring-offset-2 ring-offset-likq-paper'
@@ -1077,6 +1245,8 @@ function Empty({ canEdit, onPick }: { canEdit: boolean; onPick: () => void }) {
 
 function SelectionBar({
   count,
+  unit,
+  canEdit,
   hasEvent,
   moveOpen,
   setMoveOpen,
@@ -1089,6 +1259,8 @@ function SelectionBar({
   onClose
 }: {
   count: number
+  unit: string
+  canEdit: boolean
   hasEvent: boolean
   moveOpen: boolean
   setMoveOpen: (v: boolean) => void
@@ -1136,52 +1308,55 @@ function SelectionBar({
           className="mr-auto shrink-0 text-sm font-bold tabular-nums"
           aria-live="polite"
         >
-          {none ? 'แตะไฟล์เพื่อเลือก' : `เลือก ${count}`}
+          {none ? `แตะ${unit}เพื่อเลือก` : `เลือก ${count.toLocaleString()}`}
         </span>
-        <button
-          type="button"
-          disabled={none}
-          onClick={onStar}
-          aria-label={allStarred ? 'เอาดาวออก' : 'ติดดาว'}
-          className={act}
-        >
-          <MarkStar filled={allStarred} className="h-4 w-4" />
-          <span className="hidden sm:inline">
-            {allStarred ? 'เอาดาวออก' : 'ติดดาว'}
-          </span>
-        </button>
-        {hasEvent && (
-          <button
-            type="button"
-            disabled={none}
-            aria-expanded={moveOpen}
-            aria-label="ย้ายวง"
-            onClick={() => setMoveOpen(!moveOpen)}
-            className={act}
-          >
-            <MarkMove className="h-4 w-4" />
-            <span className="hidden sm:inline">ย้ายวง</span>
-          </button>
+        {canEdit && (
+          <>
+            <button
+              type="button"
+              disabled={none}
+              onClick={onDelete}
+              aria-label="ย้ายไปถังขยะ"
+              className={act}
+            >
+              <MarkBin className="h-4 w-4" />
+              <span className="hidden sm:inline">ลบ</span>
+            </button>
+            <button
+              type="button"
+              disabled={none}
+              onClick={onStar}
+              aria-label={allStarred ? 'เอาดาวออก' : 'ติดดาว'}
+              className={act}
+            >
+              <MarkStar filled={allStarred} className="h-4 w-4" />
+              <span className="hidden sm:inline">
+                {allStarred ? 'เอาดาวออก' : 'ติดดาว'}
+              </span>
+            </button>
+            {hasEvent && (
+              <button
+                type="button"
+                disabled={none}
+                aria-expanded={moveOpen}
+                aria-label="ย้ายวง"
+                onClick={() => setMoveOpen(!moveOpen)}
+                className={act}
+              >
+                <MarkMove className="h-4 w-4" />
+                <span className="hidden sm:inline">ย้ายวง</span>
+              </button>
+            )}
+          </>
         )}
         <button
           type="button"
           disabled={none}
           onClick={onDownload}
-          aria-label="ดาวน์โหลด"
-          className={act}
+          className="ml-1 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-bold tabular-nums text-likq-ink transition-colors duration-300 hover:bg-likq-lavender-pale disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           <MarkDownload className="h-4 w-4" />
-          <span className="hidden sm:inline">ดาวน์โหลด</span>
-        </button>
-        <button
-          type="button"
-          disabled={none}
-          onClick={onDelete}
-          aria-label="ย้ายไปถังขยะ"
-          className={act}
-        >
-          <MarkBin className="h-4 w-4" />
-          <span className="hidden sm:inline">ลบ</span>
+          ดาวน์โหลด{none ? '' : ` ${count.toLocaleString()}`}
         </button>
         <button
           type="button"

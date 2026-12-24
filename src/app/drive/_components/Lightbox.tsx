@@ -68,11 +68,11 @@ export function Lightbox({
   useEffect(() => {
     for (const i of [prev, next]) {
       const n = i === null ? null : files[i]
+      if (!n) continue
       const src =
-        n &&
-        (n.preview_url ??
-          (n.content_type.startsWith('image/') ? n.view_url : null))
-      if (src) new Image().src = src
+        n.preview_url ??
+        (n.content_type.startsWith('image/') ? n.view_url : null)
+      for (const s of [n.thumb_url, src]) if (s) new Image().src = s
     }
   }, [prev, next, files])
 
@@ -195,6 +195,8 @@ export function Lightbox({
 
 function Media({ f }: { f: DriveFile }) {
   const [failed, setFailed] = useState(false)
+  // wait: only the soft tile shows; fade: the sharp one is fading in; done: tile gone.
+  const [stage, setStage] = useState<'wait' | 'fade' | 'done'>('wait')
   const type = f.content_type
   const imageSrc =
     f.preview_url ??
@@ -227,14 +229,32 @@ function Media({ f }: { f: DriveFile }) {
     (type.startsWith('image/') || f.preview_url || f.thumb_url)
   )
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- signed R2 URL, sized at upload
-      <img
-        src={imageSrc}
-        alt={f.name}
-        onError={() => setFailed(true)}
-        className="max-h-full max-w-full select-none object-contain"
-        draggable={false}
-      />
+      <>
+        {f.thumb_url && f.thumb_url !== imageSrc && stage !== 'done' && (
+          // The tile's picture is already cached: show it soft until the sharp one lands.
+          // eslint-disable-next-line @next/next/no-img-element -- signed R2 URL, sized at upload
+          <img
+            src={f.thumb_url}
+            alt=""
+            aria-hidden
+            className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 blur-md md:px-16 ${stage === 'wait' ? 'animate-pulse motion-reduce:animate-none' : ''}`}
+          />
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 URL, sized at upload */}
+        <img
+          src={imageSrc}
+          alt={f.name}
+          // A warmed neighbour is already decoded: show it without a fade.
+          ref={el => {
+            if (el?.complete && el.naturalWidth) setStage('done')
+          }}
+          onLoad={() => setStage(s => (s === 'wait' ? 'fade' : s))}
+          onTransitionEnd={() => setStage('done')}
+          onError={() => setFailed(true)}
+          className={`relative max-h-full max-w-full select-none object-contain transition-opacity duration-300 ${stage === 'wait' ? 'opacity-0' : 'opacity-100'}`}
+          draggable={false}
+        />
+      </>
     )
   return (
     <div className="max-w-sm text-center">

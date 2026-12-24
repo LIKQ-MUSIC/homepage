@@ -1,7 +1,15 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useWindowVirtualizer } from '@tanstack/react-virtual'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import { HeaderLane, Notice, focusRing } from '../../setlist/_components/chrome'
 import {
   MarkBin,
@@ -19,7 +27,13 @@ import {
 } from '../../setlist/_lib/zip'
 import { driveApi, isNotFound, type DriveFile, type Folder } from '../_lib/api'
 import { bandFromPath, filesFromDrop } from '../_lib/folders'
-import { applyFilter, bandLabel, sections, type Filter } from '../_lib/group'
+import {
+  applyFilter,
+  bandLabel,
+  sections,
+  type Filter,
+  type Section
+} from '../_lib/group'
 import { useUploads } from '../_lib/uploads'
 import { Lightbox } from './Lightbox'
 import { MarkFile, MarkHistory, MarkMove, MarkSelect, MarkStar } from './marks'
@@ -457,16 +471,15 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
           <Empty canEdit={canEdit} onPick={() => inputRef.current?.click()} />
         ) : shown.length === 0 ? (
           <p className="py-16 text-center">ไม่มีไฟล์ในกลุ่มนี้</p>
-        ) : groups ? (
-          <div className="space-y-8">
-            {groups.map(g => (
-              <section key={g.key} aria-labelledby={`h-${g.key}`}>
+        ) : (
+          <VirtualTiles
+            groups={groups ?? [{ key: 'all', band: null, files: shown }]}
+            head={
+              groups &&
+              (g => (
                 <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-x-3">
                   <div className="min-w-0">
-                    <h2
-                      id={`h-${g.key}`}
-                      className="text-lg font-bold leading-snug text-likq-ink"
-                    >
+                    <h2 className="text-lg font-bold leading-snug text-likq-ink">
                       {g.band ? (
                         <>
                           {g.band.stage_time && (
@@ -516,21 +529,8 @@ export function DriveView({ token, band }: { token: string; band?: string }) {
                     </button>
                   </span>
                 </div>
-                <Tiles
-                  files={g.files}
-                  selecting={selecting}
-                  selected={selected}
-                  canEdit={canEdit}
-                  onToggle={toggle}
-                  onOpen={setViewing}
-                  onStar={star}
-                />
-              </section>
-            ))}
-          </div>
-        ) : (
-          <Tiles
-            files={shown}
+              ))
+            }
             selecting={selecting}
             selected={selected}
             canEdit={canEdit}
@@ -742,8 +742,15 @@ function Grid({ children }: { children: React.ReactNode }) {
   )
 }
 
-function Tiles({
-  files,
+type Row = { key: string; head?: Section; files?: DriveFile[] }
+
+/**
+ * The grid with only the rows near the viewport in the page: a folder of
+ * thousands of photos would otherwise build every tile up front and freeze a phone.
+ */
+function VirtualTiles({
+  groups,
+  head,
   selecting,
   selected,
   canEdit,
@@ -751,7 +758,8 @@ function Tiles({
   onOpen,
   onStar
 }: {
-  files: DriveFile[]
+  groups: Section[]
+  head: ((g: Section) => React.ReactNode) | null
   selecting: boolean
   selected: Set<string>
   canEdit: boolean
@@ -759,20 +767,94 @@ function Tiles({
   onOpen: (id: string) => void
   onStar: (ids: string[], starred: boolean) => void
 }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState({ width: 0, cols: 3, gap: 4, top: 0 })
+
+  // Columns and gaps follow Grid: 3 and 4px, 4 and 6px from sm, 6 from lg.
+  const read = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const w = window.innerWidth
+    const next = {
+      width: el.clientWidth,
+      cols: w >= 1024 ? 6 : w >= 640 ? 4 : 3,
+      gap: w >= 640 ? 6 : 4,
+      top: el.getBoundingClientRect().top + window.scrollY
+    }
+    setBox(b =>
+      b.width === next.width && b.cols === next.cols && b.top === next.top
+        ? b
+        : next
+    )
+  }, [])
+  // The header above can change height on any render; reading it is one rect.
+  useLayoutEffect(read)
+  useEffect(() => {
+    const ro = new ResizeObserver(read)
+    if (ref.current) ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [read])
+
+  const rows = useMemo(() => {
+    const out: Row[] = []
+    for (const g of groups) {
+      if (head) out.push({ key: `h:${g.key}`, head: g })
+      for (let i = 0; i < g.files.length; i += box.cols)
+        out.push({ key: `${g.key}:${i}`, files: g.files.slice(i, i + box.cols) })
+    }
+    return out
+  }, [groups, head, box.cols])
+
+  const tile = (box.width - box.gap * (box.cols - 1)) / box.cols
+  const v = useWindowVirtualizer({
+    count: box.width ? rows.length : 0,
+    estimateSize: i => (rows[i]?.head ? 92 : tile + box.gap),
+    getItemKey: i => rows[i]?.key ?? i,
+    overscan: 4,
+    scrollMargin: box.top
+  })
+  useEffect(() => v.measure(), [v, box.width, box.cols])
+
   return (
-    <Grid>
-      {files.map(f => (
-        <Tile
-          key={f.id}
-          f={f}
-          selecting={selecting}
-          checked={selected.has(f.id)}
-          canEdit={canEdit}
-          onClick={() => (selecting ? onToggle(f.id) : onOpen(f.id))}
-          onStar={() => onStar([f.id], !f.starred)}
-        />
-      ))}
-    </Grid>
+    <div ref={ref} className="relative" style={{ height: v.getTotalSize() }}>
+      {v.getVirtualItems().map(item => {
+        const row = rows[item.index]
+        if (!row) return null
+        return (
+          <div
+            key={item.key}
+            data-index={item.index}
+            ref={v.measureElement}
+            className="absolute inset-x-0 top-0 flow-root"
+            style={{ transform: `translateY(${item.start - box.top}px)` }}
+          >
+            {row.head ? (
+              <div className={item.index ? 'pt-8' : ''}>{head?.(row.head)}</div>
+            ) : (
+              <ul
+                className="grid gap-1 pb-1 sm:gap-1.5 sm:pb-1.5"
+                style={{
+                  gridTemplateColumns: `repeat(${box.cols}, minmax(0, 1fr))`
+                }}
+              >
+                {row.files?.map(f => (
+                  <Tile
+                    key={f.id}
+                    f={f}
+                    selecting={selecting}
+                    checked={selected.has(f.id)}
+                    canEdit={canEdit}
+                    onToggle={onToggle}
+                    onOpen={onOpen}
+                    onStar={onStar}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -781,31 +863,35 @@ const Tile = React.memo(function Tile({
   selecting,
   checked,
   canEdit,
-  onClick,
+  onToggle,
+  onOpen,
   onStar
 }: {
   f: DriveFile
   selecting: boolean
   checked: boolean
   canEdit: boolean
-  onClick: () => void
-  onStar: () => void
+  // The page's own handlers, not per-tile closures, so a scroll re-renders no tile.
+  onToggle: (id: string) => void
+  onOpen: (id: string) => void
+  onStar: (ids: string[], starred: boolean) => void
 }) {
   const [broken, setBroken] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const video = f.content_type.startsWith('video/')
   const img = !broken && f.thumb_url
   return (
     <li className="group relative aspect-square">
       <button
         type="button"
-        onClick={onClick}
+        onClick={() => (selecting ? onToggle(f.id) : onOpen(f.id))}
         aria-pressed={selecting ? checked : undefined}
         aria-label={`${f.name}${f.starred ? ' ติดดาว' : ''}`}
         className={`block h-full w-full overflow-hidden rounded-[10px] bg-likq-lavender-pale transition-[transform,box-shadow] duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-likq-ink ${
           checked
             ? 'scale-[0.92] ring-2 ring-likq-ink ring-offset-2 ring-offset-likq-paper'
             : ''
-        }`}
+        } ${img && !loaded ? 'animate-pulse motion-reduce:animate-none' : ''}`}
       >
         {img ? (
           // eslint-disable-next-line @next/next/no-img-element -- signed R2 URL, already sized in the browser at upload
@@ -814,8 +900,13 @@ const Tile = React.memo(function Tile({
             alt=""
             loading="lazy"
             decoding="async"
+            // Scrolling back remounts the tile: a cached picture shows at once, no second fade.
+            ref={el => {
+              if (el?.complete && el.naturalWidth) setLoaded(true)
+            }}
+            onLoad={() => setLoaded(true)}
             onError={() => setBroken(true)}
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
           />
         ) : (
           <span className="flex h-full w-full flex-col items-center justify-center gap-2 p-2 text-likq-ink">
@@ -845,7 +936,7 @@ const Tile = React.memo(function Tile({
       {!selecting && (canEdit || f.starred) && (
         <button
           type="button"
-          onClick={canEdit ? onStar : undefined}
+          onClick={canEdit ? () => onStar([f.id], !f.starred) : undefined}
           disabled={!canEdit}
           aria-label={f.starred ? 'เอาดาวออก' : 'ติดดาว'}
           aria-pressed={f.starred}

@@ -136,7 +136,7 @@ export const canSaveToPhotos = () => {
     return false
   }
 }
-// The share sheet holds every photo in memory and gets slow past a few dozen.
+// The share sheet holds every photo in memory and gets slow past a few dozen: bigger sets go in batches.
 export const PHOTOS_MAX = 30
 
 export const platform = () => {
@@ -152,6 +152,7 @@ export function useSave() {
   const [job, setJob] = useState<Job | null>(null)
   const ctl = useRef<AbortController | null>(null)
   const ready = useRef<File[]>([])
+  const pending = useRef<{ title: string; list: Entry[]; batch: number } | null>(null)
 
   const begin = (title: string, list: Entry[], groups: number, how: Job['how'], from: number) => {
     ctl.current?.abort()
@@ -209,18 +210,25 @@ export function useSave() {
     }
   }, [])
 
-  /** Fetch first, then wait for a tap: the share sheet only opens straight from one. */
-  const prepare = useCallback(async (title: string, list: Entry[]) => {
-    const c = begin(title, list, 1, 'photos', 0)
-    let done = 0
+  /**
+   * Fetch one batch of photos, then wait for a tap: the share sheet only opens straight from one.
+   * A band of 162 goes in 6 batches; part / parts count them, saved is how many went to Photos.
+   */
+  const prepare = useCallback(async (title: string, list: Entry[], batch = 0) => {
+    const batches = Math.max(1, Math.ceil(list.length / PHOTOS_MAX))
+    const c = begin(title, list, batches, 'photos', batch)
+    const slice = list.slice(batch * PHOTOS_MAX, (batch + 1) * PHOTOS_MAX)
+    let done = batch * PHOTOS_MAX
+    setJob(j => j && { ...j, done })
+    pending.current = { title, list, batch }
     try {
       const out: File[] = []
-      for await (const x of inputs(list, c.signal, () => setJob(j => j && { ...j, done: ++done }))) {
+      for await (const x of inputs(slice, c.signal, () => setJob(j => j && { ...j, done: ++done }))) {
         const blob = await x.input.blob()
         out.push(new File([blob], x.name, { type: blob.type || 'image/jpeg', lastModified: x.lastModified.getTime() }))
       }
       ready.current = out
-      setJob(j => j && { ...j, done: list.length, status: 'ready' })
+      setJob(j => j && { ...j, done, status: 'ready' })
     } catch (e) {
       failed(e, c)
     }
@@ -230,16 +238,21 @@ export function useSave() {
     try {
       await navigator.share({ files: ready.current })
       ready.current = []
-      setJob(j => j && { ...j, status: 'done' })
+      const p = pending.current
+      const next = p ? p.batch + 1 : 0
+      setJob(j => j && { ...j, saved: next })
+      if (p && next * PHOTOS_MAX < p.list.length) prepare(p.title, p.list, next)
+      else setJob(j => j && { ...j, status: 'done' })
     } catch (e) {
       // Closing the share sheet is not a failure: the photos stay ready for another try.
       if ((e as Error).name !== 'AbortError') setJob(j => j && { ...j, status: 'error' })
     }
-  }, [])
+  }, [prepare])
 
   const cancel = useCallback(() => ctl.current?.abort(), [])
   const clear = useCallback(() => {
     ready.current = []
+    pending.current = null
     setJob(null)
   }, [])
   return { job, start, prepare, share, cancel, clear }

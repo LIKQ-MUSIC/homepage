@@ -68,12 +68,31 @@ export type Slots =
 
 const data = <T>(p: Promise<{ data: { data: T } }>) => p.then(r => r.data.data)
 
+declare global {
+  interface Window {
+    __driveEarly?: { key: string; p: Promise<{ data: Folder }> }
+  }
+}
+/** The folder request the page's HTML starts before any script has loaded; used once. */
+export const earlyKey = (token: string, band: string) => `${token}|${band}`
+const early = (token: string, band: string) => {
+  const e = typeof window === 'undefined' ? undefined : window.__driveEarly
+  if (!e || e.key !== earlyKey(token, band)) return null
+  window.__driveEarly = undefined
+  return e.p
+}
+
 export const driveApi = {
   /** band: a band id or slug, "all", "starred", "unsorted", or "none" for the counts only. */
-  folder: (token: string, band?: string) =>
-    data<Folder>(
-      apiClient.get(`/drive/${token}`, { params: band ? { band } : undefined })
-    ),
+  folder: (token: string, band?: string) => {
+    const fresh = () =>
+      data<Folder>(
+        apiClient.get(`/drive/${token}`, { params: band ? { band } : undefined })
+      )
+    // A failed early request (404 and all) is simply asked again, the normal way.
+    const e = band ? early(token, band) : null
+    return e ? e.then(j => j.data, fresh) : fresh()
+  },
   trash: (token: string) =>
     data<{ files: DriveFile[]; trash_days: number }>(
       apiClient.get(`/drive/${token}/trash`)

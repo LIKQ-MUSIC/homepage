@@ -28,6 +28,8 @@ export function Sheet({
     const opener =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (d && !d.open) d.showModal()
+    // The sheet itself takes focus, so its title is read first and no button lights up on open.
+    d?.focus()
     return () => opener?.focus({ preventScroll: true })
   }, [])
   return (
@@ -36,7 +38,8 @@ export function Sheet({
       onClose={onClose}
       onClick={e => e.target === e.currentTarget && e.currentTarget.close()}
       aria-label={title}
-      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-likq-obsidian shadow-[0_40px_90px_-30px_rgba(16,6,159,0.6)] backdrop:bg-likq-ink/50 animate-fade-in motion-reduce:animate-none md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[28rem] md:rounded-l-[1.75rem] md:rounded-tr-none"
+      tabIndex={-1}
+      className="fixed inset-x-0 outline-none bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-likq-obsidian shadow-[0_40px_90px_-30px_rgba(16,6,159,0.6)] backdrop:bg-likq-ink/50 animate-fade-in motion-reduce:animate-none md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-none md:w-[28rem] md:rounded-l-[1.75rem] md:rounded-tr-none"
     >
       <div className="flex h-full max-h-[inherit] flex-col">
         <div className="flex items-center gap-2 py-3 pl-6 pr-3">
@@ -45,7 +48,6 @@ export function Sheet({
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="ปิด"
-            title="ปิด"
             className={`grid h-11 w-11 place-items-center rounded-full text-likq-ink hover:bg-likq-lavender-pale ${focusRing}`}
           >
             <MarkClose className="h-5 w-5" />

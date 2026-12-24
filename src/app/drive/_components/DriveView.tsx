@@ -423,14 +423,20 @@ export function DriveView({ token }: { token: string }) {
   }
 
   const copyLink = () => {
+    // An edit or owner link never leaves through this button.
+    if (canEdit && !data?.view_token) {
+      setToast({ text: 'แชร์ไม่ได้ ลิงก์กลุ่มของโฟลเดอร์นี้ปิดอยู่' })
+      return
+    }
     const u = new URL(window.location.href)
+    if (data?.view_token) u.pathname = `/drive/${data.view_token}`
     u.search = ''
-    const b = filterParam(filter, bands)
+    const b = home ? null : filterParam(filter, bands)
     if (b) u.searchParams.set('band', b)
     // Opened from LINE, the link goes to Safari or Chrome, where downloads work.
     u.searchParams.set('openExternalBrowser', '1')
     navigator.clipboard.writeText(u.toString()).then(
-      () => setToast({ text: 'คัดลอกลิงก์แล้ว ส่งให้คนในวงได้เลย' }),
+      () => setToast({ text: 'คัดลอกลิงก์แล้ว คนที่ได้ลิงก์ดูและโหลดได้ แต่แก้ไม่ได้' }),
       () => setToast({ text: 'คัดลอกไม่ได้ กดค้างที่แถบที่อยู่ด้านบนแทน' })
     )
   }
@@ -552,6 +558,14 @@ export function DriveView({ token }: { token: string }) {
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
+                <button
+                  type="button"
+                  onClick={copyLink}
+                  className={`${ghost} mt-4`}
+                >
+                  <MarkLink className="h-4 w-4" />
+                  แชร์ให้ดูและโหลด
+                </button>
               </>
             ) : (
               <>
@@ -603,7 +617,7 @@ export function DriveView({ token }: { token: string }) {
                     {current && (
                       <button type="button" onClick={copyLink} className={ghost}>
                         <MarkLink className="h-4 w-4" />
-                        คัดลอกลิงก์วงนี้
+                        แชร์วงนี้
                       </button>
                     )}
                   </div>
@@ -645,7 +659,7 @@ export function DriveView({ token }: { token: string }) {
           // As tall as the header it stands in for, so nothing below jumps when the data lands.
           <div
             key="loading"
-            className={`mt-3 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none ${bandParam ? 'h-[20.25rem] sm:h-56' : 'h-28'}`}
+            className={`mt-3 animate-pulse rounded-2xl bg-white/10 motion-reduce:animate-none ${bandParam ? 'h-[20.25rem] sm:h-56' : 'h-44'}`}
           />
         )}
       </HeaderLane>

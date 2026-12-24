@@ -71,3 +71,29 @@ export const MarkRight = ({ className }: P) => (
     <path d="m9 5 7 7-7 7" />
   </svg>
 )
+
+export const MarkSearch = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <circle cx="10.5" cy="10.5" r="6" />
+    <path d="m15 15 5 5" />
+  </svg>
+)
+
+export const MarkChevron = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="m6.5 9.5 5.5 5.5 5.5-5.5" />
+  </svg>
+)
+
+export const MarkBack = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M19 12H5.5M11 6l-6 6 6 6" />
+  </svg>
+)
+
+export const MarkLink = ({ className }: P) => (
+  <svg {...base} className={className}>
+    <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+  </svg>
+)

@@ -9,6 +9,46 @@ export const bandLabel = (b: Band) =>
 
 export type Filter = 'all' | 'starred' | 'unsorted' | { band: string }
 
+/** The readable part of a band link: "30Days2Goodbye Project" -> "30days2goodbye-project". */
+export const bandSlug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0E00-\u0E7F]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+/** A ?band= value: the slug people share, or the id older links carry. */
+export const findBand = (bands: Band[], value: string) =>
+  bands.find(b => b.id === value) ??
+  bands.find(b => bandSlug(b.name) === bandSlug(value))
+
+// Case, spaces and dashes never decide a match: "stang", "Stang Kan" and "stangkanlaya" all find Stang Kanlaya.
+const squash = (s: string) => s.toLowerCase().replace(/[\s\-_.·]+/g, '')
+export const bandMatches = (b: Band, query: string) =>
+  squash(b.name).includes(squash(query))
+
+/** The order they really played, so a list read top to bottom follows the day. Bands without a time go last. */
+export const byStage = (bands: Band[]) =>
+  [...bands].sort((a, b) =>
+    a.stage_time && b.stage_time
+      ? a.stage_time.localeCompare(b.stage_time)
+      : Number(!a.stage_time) - Number(!b.stage_time)
+  )
+
+/** Folder data a filter is written as in the URL. */
+export const filterParam = (f: Filter, bands: Band[]) => {
+  if (f === 'all') return null
+  if (typeof f === 'string') return f
+  const b = bands.find(x => x.id === f.band)
+  return b ? bandSlug(b.name) : f.band
+}
+
+export const filterFromParam = (value: string | null, bands: Band[]): Filter => {
+  if (!value) return 'all'
+  if (value === 'starred' || value === 'unsorted') return value
+  const b = findBand(bands, value)
+  return b ? { band: b.id } : 'all'
+}
+
 export function applyFilter(files: DriveFile[], filter: Filter) {
   if (filter === 'all') return files
   if (filter === 'starred') return files.filter(f => f.starred)

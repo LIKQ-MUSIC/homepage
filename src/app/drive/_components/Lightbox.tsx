@@ -109,7 +109,7 @@ export function Lightbox({
               {meta.join(' · ')}
             </p>
           </div>
-          <span className="hidden px-2 text-sm tabular-nums text-white/80 sm:block">
+          <span className="shrink-0 px-1 text-sm tabular-nums text-white/80 sm:px-2">
             {index + 1} / {files.length}
           </span>
           {canEdit && (

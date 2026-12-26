@@ -31,6 +31,17 @@ const nextConfig: NextConfig = {
     ]
   },
   trailingSlash: false,
+  async redirects() {
+    return [
+      {
+        // Temporary (307): browsers cache a permanent redirect, and the invite link changes whenever it is reset in LINE.
+        source: '/yora/openchat',
+        destination:
+          'https://line.me/ti/g2/IeourLNTvr8WRlOs-vQVnRw4HcTnOc1rL2wA9g?utm_source=invitation&utm_medium=QR_code&utm_campaign=default',
+        permanent: false
+      }
+    ]
+  },
   async rewrites() {
     const backofficeUrl = (
       process.env.BACKOFFICE_URL || 'http://localhost:3001'
